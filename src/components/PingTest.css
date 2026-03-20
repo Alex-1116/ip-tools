@@ -1,0 +1,342 @@
+.ping-test {
+  padding: 20px;
+}
+
+.ping-header {
+  margin-bottom: 24px;
+}
+
+.ping-header h2 {
+  margin: 0 0 8px 0;
+  color: #333;
+}
+
+.ping-header p {
+  margin: 0;
+  color: #666;
+}
+
+.ping-controls {
+  background: white;
+  border-radius: 12px;
+  padding: 20px;
+  margin-bottom: 20px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+
+.input-group input {
+  width: 100%;
+  padding: 14px 16px;
+  border: 2px solid #e0e0e0;
+  border-radius: 8px;
+  font-size: 16px;
+  transition: border-color 0.2s;
+  box-sizing: border-box;
+}
+
+.input-group input:focus {
+  outline: none;
+  border-color: #007acc;
+}
+
+.control-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 16px;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.count-selector {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.count-selector label {
+  color: #666;
+}
+
+.count-selector select {
+  padding: 8px 12px;
+  border: 1px solid #e0e0e0;
+  border-radius: 6px;
+  background: white;
+}
+
+.button-group {
+  display: flex;
+  gap: 8px;
+}
+
+.ping-btn {
+  padding: 10px 20px;
+  background: #007acc;
+  color: white;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 14px;
+  transition: background 0.2s;
+}
+
+.ping-btn:hover:not(:disabled) {
+  background: #005fa3;
+}
+
+.ping-btn:disabled {
+  background: #ccc;
+  cursor: not-allowed;
+}
+
+.continuous-btn {
+  padding: 10px 20px;
+  background: #4caf50;
+  color: white;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 14px;
+  transition: background 0.2s;
+}
+
+.continuous-btn:hover {
+  background: #45a049;
+}
+
+.continuous-btn.stop {
+  background: #f44336;
+}
+
+.continuous-btn.stop:hover {
+  background: #d32f2f;
+}
+
+.clear-btn {
+  padding: 10px 16px;
+  background: #9e9e9e;
+  color: white;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 14px;
+  transition: background 0.2s;
+}
+
+.clear-btn:hover {
+  background: #757575;
+}
+
+.error-message {
+  background: #ffebee;
+  color: #c62828;
+  padding: 12px;
+  border-radius: 8px;
+  margin-top: 12px;
+}
+
+.quick-select {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 20px;
+  flex-wrap: wrap;
+}
+
+.quick-select span {
+  color: #666;
+}
+
+.quick-btn {
+  padding: 6px 12px;
+  background: #f0f0f0;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 13px;
+  transition: background 0.2s;
+}
+
+.quick-btn:hover:not(:disabled) {
+  background: #e0e0e0;
+}
+
+.quick-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.results-section {
+  margin-bottom: 24px;
+}
+
+.results-section h3 {
+  margin: 0 0 16px 0;
+  color: #333;
+}
+
+.results-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: 400px;
+  overflow-y: auto;
+}
+
+.result-card {
+  background: white;
+  border-radius: 12px;
+  padding: 16px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+  border-left: 4px solid #ccc;
+}
+
+.result-card.success {
+  border-left-color: #4caf50;
+}
+
+.result-card.failed {
+  border-left-color: #f44336;
+}
+
+.result-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.host-name {
+  font-weight: 600;
+  font-size: 16px;
+  color: #333;
+}
+
+.status-badge {
+  padding: 4px 12px;
+  border-radius: 12px;
+  color: white;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.result-details {
+  border-top: 1px solid #f0f0f0;
+  padding-top: 12px;
+}
+
+.detail-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+}
+
+.detail-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.detail-item .label {
+  font-size: 12px;
+  color: #666;
+}
+
+.detail-item .value {
+  font-size: 14px;
+  color: #333;
+  font-weight: 500;
+}
+
+.detail-item .value.highlight {
+  color: #007acc;
+  font-size: 18px;
+}
+
+.times-chart {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid #f0f0f0;
+}
+
+.times-chart .label {
+  font-size: 12px;
+  color: #666;
+  margin-bottom: 8px;
+  display: block;
+}
+
+.time-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 60px;
+  padding: 8px;
+  background: #f8f9fa;
+  border-radius: 6px;
+}
+
+.time-bar {
+  flex: 1;
+  min-width: 4px;
+  max-width: 12px;
+  border-radius: 2px;
+  transition: height 0.3s;
+}
+
+.history-section {
+  background: white;
+  border-radius: 12px;
+  padding: 20px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+
+.history-section h3 {
+  margin: 0 0 16px 0;
+  color: #333;
+}
+
+.history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.history-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  background: #f8f9fa;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.2s;
+  flex-wrap: wrap;
+}
+
+.history-item:hover {
+  background: #e3f2fd;
+}
+
+.history-host {
+  font-weight: 600;
+  color: #007acc;
+  min-width: 120px;
+}
+
+.history-avg {
+  color: #666;
+  font-size: 14px;
+}
+
+.history-loss {
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.history-time {
+  margin-left: auto;
+  font-size: 12px;
+  color: #999;
+}

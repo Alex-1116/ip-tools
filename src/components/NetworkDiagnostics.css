@@ -1,0 +1,299 @@
+.network-diagnostics {
+  padding: 20px;
+}
+
+.diagnostics-header {
+  margin-bottom: 24px;
+}
+
+.diagnostics-header h2 {
+  margin: 0 0 8px 0;
+  color: #333;
+}
+
+.diagnostics-header p {
+  margin: 0;
+  color: #666;
+}
+
+.tools-tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 20px;
+  flex-wrap: wrap;
+}
+
+.tool-tab {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 20px;
+  background: white;
+  border: 2px solid #e0e0e0;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.tool-tab:hover {
+  border-color: #007acc;
+}
+
+.tool-tab.active {
+  background: #007acc;
+  border-color: #007acc;
+  color: white;
+}
+
+.tool-icon {
+  font-size: 18px;
+}
+
+.tool-label {
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.tool-content {
+  background: white;
+  border-radius: 12px;
+  padding: 24px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+
+.tool-panel h3 {
+  margin: 0 0 8px 0;
+  color: #333;
+}
+
+.tool-desc {
+  margin: 0 0 20px 0;
+  color: #666;
+  font-size: 14px;
+}
+
+.input-row {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+
+.input-row input {
+  flex: 1;
+  min-width: 200px;
+  padding: 12px 16px;
+  border: 2px solid #e0e0e0;
+  border-radius: 8px;
+  font-size: 16px;
+  transition: border-color 0.2s;
+}
+
+.input-row input:focus {
+  outline: none;
+  border-color: #007acc;
+}
+
+.input-row select {
+  padding: 12px 16px;
+  border: 2px solid #e0e0e0;
+  border-radius: 8px;
+  font-size: 16px;
+  background: white;
+  cursor: pointer;
+}
+
+.input-row button {
+  padding: 12px 24px;
+  background: #007acc;
+  color: white;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 14px;
+  transition: background 0.2s;
+}
+
+.input-row button:hover:not(:disabled) {
+  background: #005fa3;
+}
+
+.input-row button:disabled {
+  background: #ccc;
+  cursor: not-allowed;
+}
+
+.error-message {
+  background: #ffebee;
+  color: #c62828;
+  padding: 12px;
+  border-radius: 8px;
+  margin-bottom: 16px;
+}
+
+/* Traceroute Results */
+.results-table {
+  overflow-x: auto;
+}
+
+.results-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.results-table th,
+.results-table td {
+  padding: 12px;
+  text-align: left;
+  border-bottom: 1px solid #e0e0e0;
+}
+
+.results-table th {
+  background: #f8f9fa;
+  font-weight: 600;
+  color: #333;
+}
+
+.results-table tr:hover {
+  background: #f8f9fa;
+}
+
+/* DNS Results */
+.dns-results {
+  background: #f8f9fa;
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.dns-results h4 {
+  margin: 0 0 12px 0;
+  color: #333;
+}
+
+.dns-results ul {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.dns-results li {
+  padding: 4px 0;
+  color: #555;
+  font-family: 'Courier New', monospace;
+}
+
+/* Whois Results */
+.whois-results {
+  background: #f8f9fa;
+  border-radius: 8px;
+  padding: 16px;
+  max-height: 400px;
+  overflow-y: auto;
+}
+
+.whois-item {
+  display: flex;
+  padding: 8px 0;
+  border-bottom: 1px solid #e0e0e0;
+}
+
+.whois-item:last-child {
+  border-bottom: none;
+}
+
+.whois-key {
+  width: 150px;
+  color: #666;
+  font-weight: 500;
+  flex-shrink: 0;
+}
+
+.whois-value {
+  flex: 1;
+  color: #333;
+  word-break: break-all;
+}
+
+/* Speed Test */
+.speed-test-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  padding: 16px;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: white;
+  border: none;
+  border-radius: 12px;
+  cursor: pointer;
+  font-size: 18px;
+  font-weight: 600;
+  transition: transform 0.2s, box-shadow 0.2s;
+}
+
+.speed-test-btn:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4);
+}
+
+.speed-test-btn:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+
+.speed-results {
+  text-align: center;
+  padding: 32px;
+}
+
+.speed-main {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.speed-value {
+  font-size: 72px;
+  font-weight: 700;
+  color: #667eea;
+  line-height: 1;
+}
+
+.speed-unit {
+  font-size: 24px;
+  color: #666;
+}
+
+.speed-label {
+  font-size: 16px;
+  color: #999;
+  margin-bottom: 24px;
+}
+
+.speed-details {
+  background: #f8f9fa;
+  border-radius: 8px;
+  padding: 16px;
+  text-align: left;
+}
+
+.speed-details h4 {
+  margin: 0 0 12px 0;
+  color: #333;
+}
+
+.detail-row {
+  display: flex;
+  justify-content: space-between;
+  padding: 8px 0;
+  border-bottom: 1px solid #e0e0e0;
+  font-size: 14px;
+  color: #555;
+}
+
+.detail-row:last-child {
+  border-bottom: none;
+}
