@@ -1,232 +1,177 @@
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  background: linear-gradient(135deg, #f5f7fa 0%, #e4e8ec 100%);
+  min-height: 100vh;
+  color: #111827;
+}
+
 .app-container {
   max-width: 1200px;
   margin: 0 auto;
-  padding: 20px;
+  padding: 24px;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
 }
 
 .app-header {
-  margin-bottom: 30px;
+  margin-bottom: 24px;
+}
+
+.header-content {
+  text-align: center;
+}
+
+.logo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.logo-icon {
+  font-size: 2rem;
 }
 
 .app-header h1 {
-  font-size: 2.5rem;
-  color: #333;
-  margin-bottom: 20px;
+  font-size: 2rem;
+  font-weight: 700;
+  background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+.subtitle {
+  color: #6b7280;
+  font-size: 0.9375rem;
 }
 
 .nav-tabs {
   display: flex;
-  gap: 10px;
-  border-bottom: 2px solid #e0e0e0;
-  padding-bottom: 10px;
+  gap: 8px;
+  background: white;
+  padding: 8px;
+  border-radius: 16px;
+  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.02), 0 1px 3px rgba(0, 0, 0, 0.05);
+  margin-bottom: 24px;
+  overflow-x: auto;
 }
 
 .nav-tab {
-  padding: 10px 20px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 20px;
   border: none;
-  background: none;
-  font-size: 1rem;
+  background: transparent;
+  font-size: 0.9375rem;
+  font-weight: 500;
+  color: #6b7280;
+  border-radius: 12px;
   cursor: pointer;
-  color: #666;
-  border-bottom: 2px solid transparent;
-  transition: all 0.3s ease;
+  transition: all 0.2s ease;
+  white-space: nowrap;
 }
 
 .nav-tab:hover {
-  color: #2196f3;
+  background: #f3f4f6;
+  color: #374151;
 }
 
 .nav-tab.active {
-  color: #2196f3;
-  border-bottom-color: #2196f3;
+  background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%);
+  color: white;
+  box-shadow: 0 4px 12px rgba(79, 70, 229, 0.3);
+}
+
+.tab-icon {
+  font-size: 1.1rem;
 }
 
 .app-content {
-  background: white;
-  border-radius: 8px;
-  padding: 20px;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
-}
-
-.tab-content h2 {
-  font-size: 1.8rem;
-  color: #333;
-  margin-bottom: 20px;
-}
-
-.info-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
-  gap: 20px;
-  margin-bottom: 30px;
-}
-
-.info-card {
-  background: #f8f9fa;
-  padding: 20px;
-  border-radius: 8px;
-  border-left: 4px solid #2196f3;
-}
-
-.info-card h3 {
-  font-size: 1rem;
-  color: #666;
-  margin-bottom: 10px;
-}
-
-.info-card p {
-  font-size: 1.2rem;
-  color: #333;
-  font-weight: 500;
-}
-
-.network-interfaces {
-  margin-top: 30px;
-}
-
-.network-interfaces h3 {
-  font-size: 1.2rem;
-  color: #333;
-  margin-bottom: 15px;
-}
-
-.network-interfaces ul {
-  list-style: none;
-}
-
-.network-interfaces li {
-  padding: 10px;
-  background: #f8f9fa;
-  margin-bottom: 10px;
-  border-radius: 4px;
-}
-
-.lookup-form,
-.ping-form,
-.diagnostic-form {
-  display: flex;
-  gap: 10px;
-  margin-bottom: 30px;
-  flex-wrap: wrap;
-}
-
-.lookup-form input,
-.ping-form input,
-.diagnostic-form input,
-.diagnostic-form select {
   flex: 1;
-  min-width: 200px;
-  padding: 12px;
-  border: 1px solid #ddd;
-  border-radius: 4px;
-  font-size: 1rem;
-}
-
-.lookup-form button,
-.ping-form button,
-.diagnostic-form button {
-  padding: 12px 24px;
-  background: #2196f3;
-  color: white;
-  border: none;
-  border-radius: 4px;
-  font-size: 1rem;
-  cursor: pointer;
-  transition: background 0.3s ease;
-}
-
-.lookup-form button:hover,
-.ping-form button:hover,
-.diagnostic-form button:hover {
-  background: #1976d2;
-}
-
-.lookup-form button:disabled,
-.ping-form button:disabled,
-.diagnostic-form button:disabled {
-  background: #ccc;
-  cursor: not-allowed;
-}
-
-.lookup-result,
-.ping-results,
-.diagnostic-results {
-  background: #f8f9fa;
-  padding: 20px;
-  border-radius: 8px;
-  margin-bottom: 30px;
-}
-
-.lookup-result h3,
-.ping-results h3,
-.diagnostic-results h3 {
-  font-size: 1.2rem;
-  color: #333;
-  margin-bottom: 15px;
-}
-
-.lookup-result p,
-.ping-results p {
-  margin-bottom: 10px;
-  color: #555;
-}
-
-.ping-statistics {
-  display: flex;
-  gap: 20px;
-  margin-bottom: 20px;
-  flex-wrap: wrap;
-}
-
-.ping-statistics p {
   background: white;
-  padding: 10px 15px;
+  border-radius: 20px;
+  padding: 32px;
+  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.02), 0 1px 3px rgba(0, 0, 0, 0.05);
+  min-height: 500px;
+}
+
+.app-footer {
+  margin-top: 24px;
+  text-align: center;
+  padding: 16px;
+}
+
+.app-footer p {
+  color: #9ca3af;
+  font-size: 0.8125rem;
+}
+
+/* Scrollbar styling */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #f1f1f1;
   border-radius: 4px;
-  font-weight: 500;
 }
 
-.ping-results ul,
-.lookup-history ul {
-  list-style: none;
-  max-height: 300px;
-  overflow-y: auto;
-}
-
-.ping-results li,
-.lookup-history li {
-  padding: 8px;
-  background: white;
-  margin-bottom: 5px;
+::-webkit-scrollbar-thumb {
+  background: #c1c1c1;
   border-radius: 4px;
-  font-family: monospace;
 }
 
-.lookup-history {
-  margin-top: 30px;
+::-webkit-scrollbar-thumb:hover {
+  background: #a1a1a1;
 }
 
-.lookup-history h3 {
-  font-size: 1.2rem;
-  color: #333;
-  margin-bottom: 15px;
+/* Animations */
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
-.lookup-history li {
-  cursor: pointer;
-  transition: background 0.2s ease;
+.app-content > * {
+  animation: fadeIn 0.3s ease;
 }
 
-.lookup-history li:hover {
-  background: #e3f2fd;
-}
+/* Responsive */
+@media (max-width: 768px) {
+  .app-container {
+    padding: 16px;
+  }
 
-.diagnostic-results pre {
-  white-space: pre-wrap;
-  word-wrap: break-word;
-  font-family: monospace;
-  background: white;
-  padding: 15px;
-  border-radius: 4px;
-  max-height: 400px;
-  overflow-y: auto;
+  .app-header h1 {
+    font-size: 1.5rem;
+  }
+
+  .nav-tabs {
+    padding: 6px;
+  }
+
+  .nav-tab {
+    padding: 10px 14px;
+    font-size: 0.875rem;
+  }
+
+  .app-content {
+    padding: 20px;
+  }
 }
