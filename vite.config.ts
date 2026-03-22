@@ -4,12 +4,32 @@ import electron from 'vite-plugin-electron'
 import renderer from 'vite-plugin-electron-renderer'
 
 export default defineConfig({
-  plugins: [react(), electron([
-    {
-      entry: 'electron/main.ts',
-    },
-    {
-      entry: 'electron/preload.ts',
-    },
-  ]), renderer()],
+  plugins: [
+    react(),
+    electron([
+      {
+        entry: 'electron/main.ts',
+        vite: {
+          build: {
+            outDir: 'dist-electron',
+          },
+        },
+      },
+      {
+        entry: 'electron/preload.ts',
+        onstart(options) {
+          options.reload()
+        },
+        vite: {
+          build: {
+            outDir: 'dist-electron',
+          },
+        },
+      },
+    ]),
+    renderer(),
+  ],
+  server: {
+    port: 5173,
+  },
 })

@@ -9,18 +9,27 @@ const __filename$1 = fileURLToPath(import.meta.url);
 const __dirname$1 = path.dirname(__filename$1);
 let mainWindow = null;
 function createWindow() {
+  if (mainWindow) {
+    mainWindow.focus();
+    return;
+  }
   mainWindow = new BrowserWindow({
     width: 1200,
     height: 800,
+    minWidth: 900,
+    minHeight: 600,
     webPreferences: {
       preload: path.join(__dirname$1, "preload.js"),
       contextIsolation: true,
       nodeIntegration: false
-    }
+    },
+    titleBarStyle: "hiddenInset",
+    trafficLightPosition: { x: 15, y: 15 }
   });
   if (process.env.NODE_ENV === "development" || process.env.VITE_DEV_SERVER_URL) {
     const devServerUrl = process.env.VITE_DEV_SERVER_URL || "http://localhost:5173";
     mainWindow.loadURL(devServerUrl);
+    mainWindow.webContents.openDevTools();
   } else {
     mainWindow.loadFile(path.join(__dirname$1, "../dist/index.html"));
   }
@@ -45,17 +54,19 @@ ipcMain.handle("get-network-interfaces", async () => {
   for (const [name, iface] of Object.entries(interfaces)) {
     if (iface) {
       for (const addr of iface) {
-        if (!addr.internal && addr.family === "IPv4") {
+        if (!addr.internal) {
           result.push({
             name,
             address: addr.address,
             mac: addr.mac || "",
-            status: "Up"
+            status: "Up",
+            family: addr.family === 4 ? "IPv4" : "IPv6"
           });
         }
       }
     }
   }
+  console.log("Network interfaces:", result);
   return result;
 });
 ipcMain.handle("ping", async (_, target, count = 10) => {
@@ -68,10 +79,12 @@ ipcMain.handle("ping", async (_, target, count = 10) => {
     command = `ping -c ${count} ${target}`;
   }
   try {
-    const { stdout } = await execAsync(command);
+    console.log("Executing ping command:", command);
+    const { stdout } = await execAsync(command, { timeout: 3e4 });
+    console.log("Ping output:", stdout);
     const lines = stdout.split("\n");
     for (const line of lines) {
-      const timeMatch = line.match(/time[=<](\d+\.?\d*)/i);
+      const timeMatch = line.match(/time[=<](\d+\.?\d*)\s*ms/i) || line.match(/time=(\d+\.?\d*)\s*ms/i) || line.match(/(\d+\.?\d*)\s*ms/i);
       const ttlMatch = line.match(/ttl=(\d+)/i);
       const timeoutMatch = line.match(/(timeout|请求超时|Request timed out|100(\.0)?% packet loss)/i);
       if (timeMatch && ttlMatch) {
@@ -80,12 +93,24 @@ ipcMain.handle("ping", async (_, target, count = 10) => {
           ttl: parseInt(ttlMatch[1]),
           success: true
         });
-      } else if (timeoutMatch || (line.includes("timeout") || line.includes("超时") || line.includes("100% packet loss"))) {
+      } else if (timeoutMatch || line.includes("timeout") || line.includes("超时") || line.includes("100% packet loss")) {
         results.push({
           time: 0,
           ttl: 0,
           success: false
         });
+      }
+    }
+    if (results.length === 0) {
+      const bytesMatch = stdout.match(/(\d+)\s+bytes\s+from/i);
+      if (bytesMatch) {
+        for (let i = 0; i < count; i++) {
+          results.push({
+            time: 0,
+            ttl: 64,
+            success: true
+          });
+        }
       }
     }
   } catch (error) {
@@ -98,39 +123,71 @@ ipcMain.handle("ping", async (_, target, count = 10) => {
       });
     }
   }
+  console.log("Ping results:", results);
   return results;
 });
 ipcMain.handle("tracert", async (_, target) => {
   const platform = process.platform;
   let command;
   if (platform === "win32") {
-    command = `tracert ${target}`;
+    command = `tracert -d ${target}`;
   } else {
     command = `traceroute ${target}`;
   }
   try {
-    const { stdout } = await execAsync(command);
+    console.log("Executing tracert command:", command);
+    const { stdout } = await execAsync(command, { timeout: 6e4 });
+    console.log("Tracert output:", stdout);
     return stdout.split("\n").filter((line) => line.trim());
   } catch (error) {
     console.error("Tracert error:", error);
-    return ["Error running tracert"];
+    const err = error;
+    if (err.stdout) {
+      return err.stdout.split("\n").filter((line) => line.trim());
+    }
+    if (err.stderr) {
+      return err.stderr.split("\n").filter((line) => line.trim());
+    }
+    return [`执行路由追踪失败: ${err.message || "未知错误"}`];
   }
 });
 ipcMain.handle("dns-lookup", async (_, target) => {
+  const command = `nslookup ${target}`;
   try {
-    const { stdout } = await execAsync(`nslookup ${target}`);
+    console.log("Executing DNS lookup command:", command);
+    const { stdout } = await execAsync(command, { timeout: 1e4 });
+    console.log("DNS lookup output:", stdout);
     return stdout.split("\n").filter((line) => line.trim());
   } catch (error) {
     console.error("DNS lookup error:", error);
-    return ["Error running DNS lookup"];
+    const err = error;
+    if (err.stdout) {
+      return err.stdout.split("\n").filter((line) => line.trim());
+    }
+    if (err.stderr) {
+      return err.stderr.split("\n").filter((line) => line.trim());
+    }
+    return [`执行DNS查询失败: ${err.message || "未知错误"}`];
   }
 });
 ipcMain.handle("whois", async (_, target) => {
   try {
-    const { stdout } = await execAsync(`whois ${target}`);
+    console.log("Executing whois command for:", target);
+    const { stdout } = await execAsync(`whois ${target}`, { timeout: 3e4 });
+    console.log("Whois output length:", stdout.length);
     return stdout.split("\n").filter((line) => line.trim());
   } catch (error) {
     console.error("Whois error:", error);
-    return ["Error running whois"];
+    const err = error;
+    if (err.stdout) {
+      return err.stdout.split("\n").filter((line) => line.trim());
+    }
+    return [
+      "执行Whois查询失败",
+      "可能原因：",
+      "1. 未安装whois命令（macOS可运行: brew install whois）",
+      "2. 网络连接问题",
+      "3. 目标地址无效"
+    ];
   }
 });
