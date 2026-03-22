@@ -73,3 +73,58 @@ export interface QueryHistory {
   result: unknown
   timestamp: number
 }
+
+// 网络监控相关类型
+export interface NetworkMonitorConfig {
+  target: string
+  interval: number
+  enabled: boolean
+  alertEnabled: boolean
+  latencyThreshold: number
+  packetLossThreshold: number
+}
+
+export interface NetworkMonitorData {
+  timestamp: number
+  latency: number
+  packetLoss: number
+  alive: boolean
+  target: string
+}
+
+export interface NetworkEvent {
+  id: string
+  type: 'disconnected' | 'reconnected' | 'wifi_switch' | 'interface_change' | 'ip_change' | 'latency_spike' | 'packet_loss_high'
+  message: string
+  timestamp: number
+  details?: Record<string, unknown>
+}
+
+export interface NetworkStats {
+  target: string
+  startTime: number
+  endTime: number
+  totalPings: number
+  successfulPings: number
+  failedPings: number
+  availability: number
+  avgLatency: number
+  minLatency: number
+  maxLatency: number
+  avgPacketLoss: number
+}
+
+export interface MonitorAlert {
+  type: 'latency' | 'packet_loss' | 'disconnected'
+  message: string
+  timestamp: number
+  value: number
+  threshold: number
+}
+
+export interface FloatingWindowState {
+  enabled: boolean
+  x: number
+  y: number
+  opacity: number
+}

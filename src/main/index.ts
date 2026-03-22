@@ -1,6 +1,7 @@
 import { app, BrowserWindow } from 'electron'
 import path from 'path'
 import { fileURLToPath } from 'url'
+import { initNetworkMonitorService, cleanup } from './services/network-monitor'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -27,6 +28,11 @@ function createWindow() {
   } else {
     mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'))
   }
+
+  // 初始化网络监控服务
+  initNetworkMonitorService(mainWindow)
+
+  return mainWindow
 }
 
 app.whenReady().then(() => {
@@ -40,9 +46,14 @@ app.whenReady().then(() => {
 })
 
 app.on('window-all-closed', () => {
+  cleanup()
   if (process.platform !== 'darwin') {
     app.quit()
   }
+})
+
+app.on('before-quit', () => {
+  cleanup()
 })
 
 import './services/ip-info'
