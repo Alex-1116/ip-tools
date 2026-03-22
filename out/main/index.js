@@ -362,6 +362,448 @@ electron.ipcMain.handle("whois", async (_event, domain) => {
     });
   });
 });
+const __dirname$2 = path.dirname(url.fileURLToPath(require("url").pathToFileURL(__filename).href));
+const VITE_DEV_SERVER_URL$1 = process.env["VITE_DEV_SERVER_URL"];
+class NetworkMonitorService {
+  constructor() {
+    this.isRunning = false;
+    this.pingInterval = null;
+    this.monitorData = [];
+    this.events = [];
+    this.settings = {
+      enabled: false,
+      host: "8.8.8.8",
+      interval: 2e3,
+      alertEnabled: true,
+      latencyThreshold: 100,
+      packetLossThreshold: 10,
+      soundAlert: true
+    };
+    this.floatingConfig = {
+      enabled: false,
+      position: { x: 20, y: 20 },
+      size: { width: 200, height: 60 },
+      alwaysOnTop: true
+    };
+    this.stats = {
+      availability: 100,
+      avgLatency: 0,
+      minLatency: 0,
+      maxLatency: 0,
+      totalPackets: 0,
+      lostPackets: 0,
+      startTime: Date.now()
+    };
+    this.previousIPs = [];
+    this.previousInterfaces = [];
+    this.alertCooldown = false;
+    this.mainWindow = null;
+    this.floatingWindow = null;
+    this.loadSettings();
+    this.loadData();
+    this.checkNetworkChanges();
+  }
+  setMainWindow(window) {
+    this.mainWindow = window;
+  }
+  loadSettings() {
+    try {
+      const saved = electron.app.getPath("userData");
+      const fs2 = require("fs");
+      const path2 = require("path");
+      const settingsPath = path2.join(saved, "monitor-settings.json");
+      if (fs2.existsSync(settingsPath)) {
+        const data = fs2.readFileSync(settingsPath, "utf-8");
+        this.settings = JSON.parse(data);
+      }
+    } catch (e) {
+      console.log("Using default monitor settings");
+    }
+  }
+  saveSettings() {
+    try {
+      const saved = electron.app.getPath("userData");
+      const fs2 = require("fs");
+      const path2 = require("path");
+      const settingsPath = path2.join(saved, "monitor-settings.json");
+      fs2.writeFileSync(settingsPath, JSON.stringify(this.settings, null, 2));
+    } catch (e) {
+      console.error("Failed to save monitor settings");
+    }
+  }
+  loadData() {
+    try {
+      const saved = electron.app.getPath("userData");
+      const fs2 = require("fs");
+      const path2 = require("path");
+      const dataPath = path2.join(saved, "monitor-data.json");
+      if (fs2.existsSync(dataPath)) {
+        const data = JSON.parse(fs2.readFileSync(dataPath, "utf-8"));
+        this.monitorData = data.monitorData || [];
+        this.events = data.events || [];
+      }
+    } catch (e) {
+      console.log("No saved monitor data found");
+    }
+  }
+  saveData() {
+    try {
+      const saved = electron.app.getPath("userData");
+      const fs2 = require("fs");
+      const path2 = require("path");
+      const dataPath = path2.join(saved, "monitor-data.json");
+      const now = Date.now();
+      const oneDayAgo = now - 24 * 60 * 60 * 1e3;
+      const sevenDaysAgo = now - 7 * 24 * 60 * 60 * 1e3;
+      const filteredData = this.monitorData.filter((d) => d.timestamp > oneDayAgo);
+      const filteredEvents = this.events.filter((e) => e.timestamp > sevenDaysAgo);
+      fs2.writeFileSync(dataPath, JSON.stringify({
+        monitorData: filteredData,
+        events: filteredEvents
+      }, null, 2));
+    } catch (e) {
+      console.error("Failed to save monitor data");
+    }
+  }
+  async pingHost(host) {
+    return new Promise((resolve) => {
+      const isWindows = process.platform === "win32";
+      const args = isWindows ? ["-n", "1", "-w", "2000", host] : ["-c", "1", "-W", "2", host];
+      const pingProcess = child_process.spawn("ping", args);
+      let output = "";
+      pingProcess.stdout.on("data", (data) => {
+        output += data.toString();
+      });
+      pingProcess.stderr.on("data", (data) => {
+        output += data.toString();
+      });
+      pingProcess.on("close", () => {
+        let alive = false;
+        let time = 0;
+        let packetLoss = 100;
+        if (isWindows) {
+          const timeMatch = output.match(/时间[=<](\d+)ms/) || output.match(/time[=<](\d+)ms/i);
+          if (timeMatch) {
+            time = parseInt(timeMatch[1]);
+            alive = true;
+            packetLoss = 0;
+          }
+        } else {
+          const timeMatch = output.match(/time=(\d+\.?\d*)\s*ms/i);
+          if (timeMatch) {
+            time = parseFloat(timeMatch[1]);
+            alive = true;
+            packetLoss = 0;
+          }
+        }
+        resolve({ alive, time, packetLoss });
+      });
+      setTimeout(() => {
+        pingProcess.kill();
+        resolve({ alive: false, time: 0, packetLoss: 100 });
+      }, 3e3);
+    });
+  }
+  async doPing() {
+    if (!this.isRunning)
+      return;
+    try {
+      const result = await this.pingHost(this.settings.host);
+      const data = {
+        host: this.settings.host,
+        alive: result.alive,
+        time: result.time,
+        timestamp: Date.now(),
+        packetLoss: result.packetLoss
+      };
+      this.monitorData.push(data);
+      this.stats.totalPackets++;
+      if (!result.alive) {
+        this.stats.lostPackets++;
+      }
+      this.updateStats();
+      this.checkAlerts(data);
+      this.notifyRenderer("network-monitor-data", data);
+      if (this.monitorData.length % 10 === 0) {
+        this.saveData();
+      }
+    } catch (error) {
+      console.error("Ping error:", error);
+    }
+  }
+  updateStats() {
+    const recentData = this.monitorData.slice(-100);
+    if (recentData.length === 0)
+      return;
+    const successfulPings = recentData.filter((d) => d.alive && d.time > 0);
+    const times = successfulPings.map((d) => d.time);
+    this.stats.availability = successfulPings.length / recentData.length * 100;
+    this.stats.avgLatency = times.length > 0 ? times.reduce((a, b) => a + b, 0) / times.length : 0;
+    this.stats.minLatency = times.length > 0 ? Math.min(...times) : 0;
+    this.stats.maxLatency = times.length > 0 ? Math.max(...times) : 0;
+  }
+  checkAlerts(data) {
+    if (!this.settings.alertEnabled || this.alertCooldown)
+      return;
+    let shouldAlert = false;
+    let alertMessage = "";
+    let alertType = null;
+    if (!data.alive) {
+      shouldAlert = true;
+      alertMessage = "网络连接断开 - 无法连接到 " + this.settings.host;
+      alertType = "disconnect";
+    } else if (data.time > this.settings.latencyThreshold && this.settings.latencyThreshold > 0) {
+      shouldAlert = true;
+      alertMessage = "高延迟警告 - 当前延迟: " + data.time.toFixed(0) + "ms";
+      alertType = "high-latency";
+    } else if (data.packetLoss >= this.settings.packetLossThreshold && this.settings.packetLossThreshold > 0) {
+      shouldAlert = true;
+      alertMessage = "高丢包率警告 - 当前丢包率: " + data.packetLoss + "%";
+      alertType = "high-loss";
+    }
+    if (shouldAlert && alertType) {
+      this.sendNotification("网络监控告警", alertMessage);
+      this.addEvent(alertType, alertMessage, { latency: data.time, packetLoss: data.packetLoss });
+      this.alertCooldown = true;
+      setTimeout(() => {
+        this.alertCooldown = false;
+      }, 1e4);
+    }
+  }
+  sendNotification(title, message) {
+    if (electron.Notification.isSupported()) {
+      const notification = new electron.Notification({
+        title,
+        body: message,
+        silent: !this.settings.soundAlert
+      });
+      notification.show();
+    }
+  }
+  addEvent(type, message, details) {
+    const event = {
+      id: Date.now().toString(),
+      type,
+      message,
+      timestamp: Date.now(),
+      details
+    };
+    this.events.unshift(event);
+    this.notifyRenderer("network-monitor-event", event);
+  }
+  notifyRenderer(channel, data) {
+    this.broadcastToWindows(channel, data);
+  }
+  checkNetworkChanges() {
+    setInterval(() => {
+      const interfaces = os.networkInterfaces();
+      const currentIPs = [];
+      const currentInterfaceNames = [];
+      Object.entries(interfaces).forEach(([name, iface]) => {
+        if (iface) {
+          iface.forEach((info) => {
+            if (!info.internal && info.family === "IPv4") {
+              currentIPs.push(info.address);
+              currentInterfaceNames.push(name);
+            }
+          });
+        }
+      });
+      const ipChanged = JSON.stringify(this.previousIPs.sort()) !== JSON.stringify(currentIPs.sort());
+      const interfaceChanged = JSON.stringify(this.previousInterfaces.sort()) !== JSON.stringify(currentInterfaceNames.sort());
+      if (ipChanged && this.previousIPs.length > 0) {
+        const oldIPs = this.previousIPs.filter((ip) => !currentIPs.includes(ip));
+        const newIPs = currentIPs.filter((ip) => !this.previousIPs.includes(ip));
+        this.addEvent("ip-change", "IP地址变更 - 新IP: " + newIPs.join(", "), {
+          oldIPs: this.previousIPs,
+          newIPs: currentIPs
+        });
+        this.notifyRenderer("network-changed", { type: "ip-change", oldIPs, newIPs });
+      }
+      if (interfaceChanged && this.previousInterfaces.length > 0) {
+        this.addEvent("switch", "网络接口变更", {
+          oldInterfaces: this.previousInterfaces,
+          newInterfaces: currentInterfaceNames
+        });
+        this.notifyRenderer("network-changed", { type: "switch" });
+      }
+      this.previousIPs = currentIPs;
+      this.previousInterfaces = currentInterfaceNames;
+    }, 5e3);
+  }
+  start() {
+    if (this.isRunning)
+      return;
+    this.isRunning = true;
+    this.stats.startTime = Date.now();
+    this.doPing();
+    this.pingInterval = setInterval(() => this.doPing(), this.settings.interval);
+    this.addEvent("connect", "开始监控 " + this.settings.host);
+  }
+  stop() {
+    this.isRunning = false;
+    if (this.pingInterval) {
+      clearInterval(this.pingInterval);
+      this.pingInterval = null;
+    }
+    this.saveData();
+    this.addEvent("disconnect", "停止监控");
+  }
+  getMonitorData(timeRange = 15) {
+    const now = Date.now();
+    const startTime = now - timeRange * 60 * 1e3;
+    return this.monitorData.filter((d) => d.timestamp > startTime);
+  }
+  getEvents() {
+    return this.events.slice(0, 100);
+  }
+  getStats() {
+    return this.stats;
+  }
+  getSettings() {
+    return this.settings;
+  }
+  updateSettings(settings) {
+    this.settings = { ...this.settings, ...settings };
+    this.saveSettings();
+    if (this.isRunning && this.pingInterval) {
+      clearInterval(this.pingInterval);
+      this.pingInterval = setInterval(() => this.doPing(), this.settings.interval);
+    }
+  }
+  isMonitorRunning() {
+    return this.isRunning;
+  }
+  createFloatingWindow() {
+    if (this.floatingWindow && !this.floatingWindow.isDestroyed()) {
+      this.floatingWindow.show();
+      return;
+    }
+    this.floatingWindow = new electron.BrowserWindow({
+      width: this.floatingConfig.size.width,
+      height: this.floatingConfig.size.height,
+      x: this.floatingConfig.position.x,
+      y: this.floatingConfig.position.y,
+      frame: false,
+      transparent: true,
+      alwaysOnTop: this.floatingConfig.alwaysOnTop,
+      skipTaskbar: true,
+      movable: true,
+      resizable: false,
+      minimizable: false,
+      maximizable: false,
+      closable: true,
+      focusable: false,
+      webPreferences: {
+        preload: path.join(__dirname$2, "../preload/index.js"),
+        nodeIntegration: false,
+        contextIsolation: true
+      }
+    });
+    if (VITE_DEV_SERVER_URL$1) {
+      this.floatingWindow.loadURL(VITE_DEV_SERVER_URL$1 + "/index-floating.html");
+    } else {
+      this.floatingWindow.loadFile(path.join(__dirname$2, "../renderer/index-floating.html"));
+    }
+    this.floatingWindow.on("move", () => {
+      const [x, y] = this.floatingWindow.getPosition();
+      this.floatingConfig.position = { x, y };
+    });
+    this.floatingWindow.on("closed", () => {
+      this.floatingWindow = null;
+    });
+  }
+  closeFloatingWindow() {
+    if (this.floatingWindow && !this.floatingWindow.isDestroyed()) {
+      this.floatingWindow.close();
+      this.floatingWindow = null;
+    }
+  }
+  toggleFloatingWindow() {
+    if (this.floatingWindow && !this.floatingWindow.isDestroyed()) {
+      this.closeFloatingWindow();
+    } else {
+      this.createFloatingWindow();
+    }
+  }
+  showMainWindow() {
+    if (this.mainWindow && !this.mainWindow.isDestroyed()) {
+      this.mainWindow.show();
+      this.mainWindow.focus();
+    }
+  }
+  getFloatingConfig() {
+    return this.floatingConfig;
+  }
+  updateFloatingConfig(config) {
+    this.floatingConfig = { ...this.floatingConfig, ...config };
+    if (this.floatingWindow && !this.floatingWindow.isDestroyed()) {
+      this.floatingWindow.setAlwaysOnTop(this.floatingConfig.alwaysOnTop);
+    }
+  }
+  broadcastToWindows(channel, data) {
+    const windows = electron.BrowserWindow.getAllWindows();
+    windows.forEach((win) => {
+      if (!win.isDestroyed()) {
+        win.webContents.send(channel, data);
+      }
+    });
+  }
+}
+const monitorService = new NetworkMonitorService();
+electron.ipcMain.handle("network-monitor-start", () => {
+  monitorService.start();
+  return { success: true };
+});
+electron.ipcMain.handle("network-monitor-stop", () => {
+  monitorService.stop();
+  return { success: true };
+});
+electron.ipcMain.handle("network-monitor-data", (_event, timeRange) => {
+  return monitorService.getMonitorData(timeRange);
+});
+electron.ipcMain.handle("network-monitor-events", () => {
+  return monitorService.getEvents();
+});
+electron.ipcMain.handle("network-monitor-stats", () => {
+  return monitorService.getStats();
+});
+electron.ipcMain.handle("network-monitor-settings", () => {
+  return monitorService.getSettings();
+});
+electron.ipcMain.handle("network-monitor-update-settings", (_event, settings) => {
+  monitorService.updateSettings(settings);
+  return { success: true };
+});
+electron.ipcMain.handle("network-monitor-status", () => {
+  return { running: monitorService.isMonitorRunning() };
+});
+electron.ipcMain.handle("floating-window-open", () => {
+  monitorService.createFloatingWindow();
+  return { success: true };
+});
+electron.ipcMain.handle("floating-window-close", () => {
+  monitorService.closeFloatingWindow();
+  return { success: true };
+});
+electron.ipcMain.handle("floating-window-toggle", () => {
+  monitorService.toggleFloatingWindow();
+  return { success: true };
+});
+electron.ipcMain.handle("floating-window-config", () => {
+  return monitorService.getFloatingConfig();
+});
+electron.ipcMain.handle("floating-window-update-config", (_event, config) => {
+  monitorService.updateFloatingConfig(config);
+  return { success: true };
+});
+electron.ipcMain.handle("main-window-show", () => {
+  monitorService.showMainWindow();
+  return { success: true };
+});
+function initNetworkMonitor(mainWindow) {
+  monitorService.setMainWindow(mainWindow);
+}
 const __dirname$1 = path.dirname(url.fileURLToPath(require("url").pathToFileURL(__filename).href));
 const VITE_DEV_SERVER_URL = process.env["VITE_DEV_SERVER_URL"];
 function createWindow() {
@@ -378,6 +820,7 @@ function createWindow() {
     titleBarStyle: "hiddenInset",
     trafficLightPosition: { x: 15, y: 15 }
   });
+  initNetworkMonitor(mainWindow);
   if (VITE_DEV_SERVER_URL) {
     mainWindow.loadURL(VITE_DEV_SERVER_URL);
     mainWindow.webContents.openDevTools();

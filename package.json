@@ -6,7 +6,7 @@
   "author": "Alex",
   "license": "MIT",
   "scripts": {
-    "dev": "electron-vite dev",
+    "dev": "electron-vite dev -- --no-sandbox",
     "build": "electron-vite build",
     "postinstall": "electron-builder install-app-deps",
     "package": "electron-vite build && electron-builder",

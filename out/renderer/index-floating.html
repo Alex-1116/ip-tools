@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="UTF-8" />
+    <title>Network Monitor</title>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      
+      body {
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        background: rgba(30, 30, 30, 0.95);
+        backdrop-filter: blur(10px);
+        color: white;
+        overflow: hidden;
+        user-select: none;
+        -webkit-app-region: drag;
+      }
+      
+      .container {
+        padding: 12px;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      
+      .status-dot {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        background: #22c55e;
+        animation: pulse 2s infinite;
+      }
+      
+      .status-dot.offline {
+        background: #ef4444;
+        animation: none;
+      }
+      
+      .status-dot.warning {
+        background: #eab308;
+      }
+      
+      @keyframes pulse {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.5; }
+      }
+      
+      .info {
+        flex: 1;
+        -webkit-app-region: no-drag;
+      }
+      
+      .latency {
+        font-size: 24px;
+        font-weight: bold;
+        line-height: 1;
+      }
+      
+      .latency.good { color: #22c55e; }
+      .latency.warning { color: #eab308; }
+      .latency.danger { color: #ef4444; }
+      .latency.offline { color: #6b7280; }
+      
+      .label {
+        font-size: 10px;
+        color: #9ca3af;
+        margin-top: 2px;
+      }
+      
+      .controls {
+        display: flex;
+        gap: 4px;
+        -webkit-app-region: no-drag;
+      }
+      
+      .btn {
+        width: 24px;
+        height: 24px;
+        border: none;
+        background: transparent;
+        color: #9ca3af;
+        cursor: pointer;
+        border-radius: 4px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 14px;
+        transition: all 0.2s;
+      }
+      
+      .btn:hover {
+        background: rgba(255, 255, 255, 0.1);
+        color: white;
+      }
+      
+      .btn-close:hover {
+        background: #ef4444;
+      }
+    </style>
+    <script type="module" crossorigin src="./assets/floating-2xUKHzUk.js"></script>
+  </head>
+  <body>
+    <div class="container">
+      <div class="status-dot" id="statusDot"></div>
+      <div class="info">
+        <div class="latency" id="latency">--</div>
+        <div class="label" id="hostLabel">监控中...</div>
+      </div>
+      <div class="controls">
+        <button class="btn" id="toggleBtn" title="暂停/继续">⏸</button>
+        <button class="btn" id="settingsBtn" title="设置">⚙</button>
+        <button class="btn btn-close" id="closeBtn" title="关闭悬浮窗">✕</button>
+      </div>
+    </div>
+    
+  </body>
+</html>

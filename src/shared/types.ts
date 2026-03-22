@@ -73,3 +73,46 @@ export interface QueryHistory {
   result: unknown
   timestamp: number
 }
+
+export interface NetworkMonitorData {
+  host: string
+  alive: boolean
+  time: number
+  timestamp: number
+  packetLoss: number
+}
+
+export interface NetworkEvent {
+  id: string
+  type: 'connect' | 'disconnect' | 'switch' | 'ip-change' | 'high-latency' | 'high-loss'
+  message: string
+  timestamp: number
+  details?: Record<string, unknown>
+}
+
+export interface MonitorSettings {
+  enabled: boolean
+  host: string
+  interval: number
+  alertEnabled: boolean
+  latencyThreshold: number
+  packetLossThreshold: number
+  soundAlert: boolean
+}
+
+export interface MonitorStats {
+  availability: number
+  avgLatency: number
+  minLatency: number
+  maxLatency: number
+  totalPackets: number
+  lostPackets: number
+  startTime: number
+}
+
+export interface FloatingWindowConfig {
+  enabled: boolean
+  position: { x: number; y: number }
+  size: { width: number; height: number }
+  alwaysOnTop: boolean
+}

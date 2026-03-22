@@ -1,6 +1,3 @@
-function getDefaultExportFromCjs(x) {
-  return x && x.__esModule && Object.prototype.hasOwnProperty.call(x, "default") ? x["default"] : x;
-}
 var jsxRuntime = { exports: {} };
 var reactJsxRuntime_production = {};
 /**
@@ -471,7 +468,6 @@ react_production.version = "19.2.4";
   react.exports = react_production;
 }
 var reactExports = react.exports;
-const React$2 = /* @__PURE__ */ getDefaultExportFromCjs(reactExports);
 var client = { exports: {} };
 var reactDomClient_production = {};
 var scheduler = { exports: {} };
@@ -914,7 +910,7 @@ var reactDomExports = reactDom.exports;
  * This source code is licensed under the MIT license found in the
  * LICENSE file in the root directory of this source tree.
  */
-var Scheduler = schedulerExports, React = reactExports, ReactDOM$1 = reactDomExports;
+var Scheduler = schedulerExports, React = reactExports, ReactDOM = reactDomExports;
 function formatProdErrorMessage(code) {
   var url = "https://react.dev/errors/" + code;
   if (1 < arguments.length) {
@@ -1090,7 +1086,7 @@ function getComponentNameFromType(type) {
     }
   return null;
 }
-var isArrayImpl = Array.isArray, ReactSharedInternals = React.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE, ReactDOMSharedInternals = ReactDOM$1.__DOM_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE, sharedNotPendingObject = {
+var isArrayImpl = Array.isArray, ReactSharedInternals = React.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE, ReactDOMSharedInternals = ReactDOM.__DOM_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE, sharedNotPendingObject = {
   pending: false,
   data: null,
   method: null,
@@ -12440,7 +12436,6 @@ function checkDCE() {
   client.exports = reactDomClient_production;
 }
 var clientExports = client.exports;
-const ReactDOM = /* @__PURE__ */ getDefaultExportFromCjs(clientExports);
 const LocalIP = () => {
   const [localInfo, setLocalInfo] = reactExports.useState(null);
   const [publicIP, setPublicIP] = reactExports.useState(null);
@@ -12947,6 +12942,533 @@ const NetworkDiag = () => {
     ] })
   ] }) });
 };
+function NetworkMonitor() {
+  const [isRunning, setIsRunning] = reactExports.useState(false);
+  const [monitorData, setMonitorData] = reactExports.useState([]);
+  const [events, setEvents] = reactExports.useState([]);
+  const [stats, setStats] = reactExports.useState(null);
+  const [settings, setSettings] = reactExports.useState(null);
+  const [floatingConfig, setFloatingConfig] = reactExports.useState(null);
+  const [activeTab, setActiveTab] = reactExports.useState("chart");
+  const [timeRange, setTimeRange] = reactExports.useState(5);
+  const [currentData, setCurrentData] = reactExports.useState(null);
+  reactExports.useEffect(() => {
+    loadInitialData();
+    window.electronAPI.onNetworkMonitorData(handleNewData);
+    window.electronAPI.onNetworkMonitorEvent(handleNewEvent);
+    window.electronAPI.onNetworkChanged(handleNetworkChanged);
+    return () => {
+      window.electronAPI.removeNetworkMonitorListeners();
+    };
+  }, []);
+  const loadInitialData = async () => {
+    try {
+      const [status, data, eventList, currentStats, currentSettings, floatConfig] = await Promise.all([
+        window.electronAPI.getNetworkMonitorStatus(),
+        window.electronAPI.getNetworkMonitorData(timeRange),
+        window.electronAPI.getNetworkMonitorEvents(),
+        window.electronAPI.getNetworkMonitorStats(),
+        window.electronAPI.getNetworkMonitorSettings(),
+        window.electronAPI.getFloatingWindowConfig()
+      ]);
+      setIsRunning(status.running);
+      setMonitorData(data);
+      setEvents(eventList);
+      setStats(currentStats);
+      setSettings(currentSettings);
+      setFloatingConfig(floatConfig);
+    } catch (error) {
+      console.error("Failed to load initial data:", error);
+    }
+  };
+  const handleNewData = reactExports.useCallback((data) => {
+    setCurrentData(data);
+    setMonitorData((prev) => [...prev, data]);
+  }, []);
+  const handleNewEvent = reactExports.useCallback((event) => {
+    setEvents((prev) => [event, ...prev]);
+  }, []);
+  const handleNetworkChanged = reactExports.useCallback((data) => {
+    console.log("Network changed:", data);
+  }, []);
+  const toggleMonitor = async () => {
+    if (isRunning) {
+      await window.electronAPI.networkMonitorStop();
+    } else {
+      await window.electronAPI.networkMonitorStart();
+    }
+    setIsRunning(!isRunning);
+  };
+  const handleTimeRangeChange = async (range) => {
+    setTimeRange(range);
+    const data = await window.electronAPI.getNetworkMonitorData(range);
+    setMonitorData(data);
+  };
+  const updateSettings = async (newSettings) => {
+    if (!settings) return;
+    const updated = { ...settings, ...newSettings };
+    setSettings(updated);
+    await window.electronAPI.updateNetworkMonitorSettings(updated);
+  };
+  const toggleFloatingWindow = async () => {
+    await window.electronAPI.toggleFloatingWindow();
+  };
+  const getLatencyColor = (latency) => {
+    if (latency === 0) return "#64748b";
+    if (latency < 50) return "#22c55e";
+    if (latency < 100) return "#f59e0b";
+    return "#ef4444";
+  };
+  const getStatusColor = (alive) => {
+    return alive ? "#22c55e" : "#ef4444";
+  };
+  const getEventIcon = (type) => {
+    const icons = {
+      connect: "📡",
+      disconnect: "🚫",
+      switch: "🔄",
+      "ip-change": "📍",
+      "high-latency": "⚠️",
+      "high-loss": "❌"
+    };
+    return icons[type] || "📌";
+  };
+  const renderChart = () => {
+    if (monitorData.length === 0) {
+      return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "empty-state", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("svg", { fill: "none", stroke: "currentColor", viewBox: "0 0 24 24", children: /* @__PURE__ */ jsxRuntimeExports.jsx("path", { strokeLinecap: "round", strokeLinejoin: "round", strokeWidth: 2, d: "M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" }) }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "暂无数据，启动监控后将显示延迟趋势图" })
+      ] });
+    }
+    const maxLatency = Math.max(...monitorData.map((d) => d.time || 100), 100);
+    const chartHeight = 200;
+    return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { position: "relative", height: "250px", background: "var(--bg-color)", borderRadius: "8px", padding: "16px" }, children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { position: "absolute", top: "8px", right: "8px", fontSize: "12px", color: "var(--text-secondary)" }, children: [
+        "最高: ",
+        Math.max(...monitorData.map((d) => d.time)).toFixed(0),
+        "ms | 最低: ",
+        (monitorData.filter((d) => d.time > 0).length > 0 ? Math.min(...monitorData.filter((d) => d.time > 0).map((d) => d.time)) : 0).toFixed(0),
+        "ms"
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("svg", { width: "100%", height: "100%", viewBox: `0 0 ${monitorData.length} ${chartHeight}`, preserveAspectRatio: "none", children: [
+        [0, 1, 2, 3, 4].map((i) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+          "line",
+          {
+            x1: 0,
+            y1: i * chartHeight / 4,
+            x2: monitorData.length,
+            y2: i * chartHeight / 4,
+            stroke: "#e2e8f0",
+            strokeWidth: "0.5"
+          },
+          i
+        )),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          "polyline",
+          {
+            points: monitorData.map((d, i) => {
+              const y = chartHeight - (d.time / maxLatency * chartHeight * 0.9 + chartHeight * 0.05);
+              return `${i},${y}`;
+            }).join(" "),
+            fill: "none",
+            stroke: "var(--primary-color)",
+            strokeWidth: "2"
+          }
+        ),
+        monitorData.map((d, i) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+          "circle",
+          {
+            cx: i,
+            cy: chartHeight - (d.time / maxLatency * chartHeight * 0.9 + chartHeight * 0.05),
+            r: "3",
+            fill: d.alive ? "var(--primary-color)" : "var(--error-color)"
+          },
+          i
+        ))
+      ] })
+    ] });
+  };
+  const renderEvents = () => {
+    if (events.length === 0) {
+      return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "empty-state", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("svg", { fill: "none", stroke: "currentColor", viewBox: "0 0 24 24", children: /* @__PURE__ */ jsxRuntimeExports.jsx("path", { strokeLinecap: "round", strokeLinejoin: "round", strokeWidth: 2, d: "M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" }) }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "暂无网络事件记录" })
+      ] });
+    }
+    return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { maxHeight: "400px", overflowY: "auto" }, children: events.map((event) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
+      "div",
+      {
+        style: {
+          display: "flex",
+          alignItems: "flex-start",
+          gap: "12px",
+          padding: "12px",
+          background: "var(--bg-color)",
+          borderRadius: "8px",
+          marginBottom: "8px"
+        },
+        children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: "20px" }, children: getEventIcon(event.type) }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { flex: 1 }, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: { fontSize: "14px", color: "var(--text-color)", margin: 0 }, children: event.message }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: { fontSize: "12px", color: "var(--text-secondary)", margin: "4px 0 0 0" }, children: new Date(event.timestamp).toLocaleString("zh-CN") })
+          ] })
+        ]
+      },
+      event.id
+    )) });
+  };
+  const renderSettings = () => {
+    if (!settings || !floatingConfig) return null;
+    return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: "24px" }, children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("h4", { style: { fontSize: "14px", fontWeight: 600, color: "var(--text-color)", marginBottom: "16px" }, children: "监控设置" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: "16px" }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("label", { style: { display: "block", fontSize: "13px", color: "var(--text-secondary)", marginBottom: "8px" }, children: "监控目标" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "input",
+              {
+                type: "text",
+                value: settings.host,
+                onChange: (e) => updateSettings({ host: e.target.value }),
+                className: "input",
+                placeholder: "例如: 8.8.8.8"
+              }
+            )
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { style: { display: "block", fontSize: "13px", color: "var(--text-secondary)", marginBottom: "8px" }, children: [
+              "监控间隔: ",
+              settings.interval / 1e3,
+              "秒"
+            ] }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "input",
+              {
+                type: "range",
+                min: "1000",
+                max: "10000",
+                step: "1000",
+                value: settings.interval,
+                onChange: (e) => updateSettings({ interval: parseInt(e.target.value) }),
+                style: { width: "100%" }
+              }
+            )
+          ] })
+        ] })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("h4", { style: { fontSize: "14px", fontWeight: 600, color: "var(--text-color)", marginBottom: "16px" }, children: "告警设置" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: "16px" }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between" }, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: "13px", color: "var(--text-secondary)" }, children: "启用告警" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "button",
+              {
+                onClick: () => updateSettings({ alertEnabled: !settings.alertEnabled }),
+                style: {
+                  width: "48px",
+                  height: "24px",
+                  borderRadius: "12px",
+                  background: settings.alertEnabled ? "var(--primary-color)" : "var(--border-color)",
+                  border: "none",
+                  cursor: "pointer",
+                  position: "relative",
+                  transition: "background 0.2s"
+                },
+                children: /* @__PURE__ */ jsxRuntimeExports.jsx(
+                  "div",
+                  {
+                    style: {
+                      width: "20px",
+                      height: "20px",
+                      background: "white",
+                      borderRadius: "50%",
+                      position: "absolute",
+                      top: "2px",
+                      left: settings.alertEnabled ? "26px" : "2px",
+                      transition: "left 0.2s"
+                    }
+                  }
+                )
+              }
+            )
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between" }, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: "13px", color: "var(--text-secondary)" }, children: "声音提醒" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "button",
+              {
+                onClick: () => updateSettings({ soundAlert: !settings.soundAlert }),
+                style: {
+                  width: "48px",
+                  height: "24px",
+                  borderRadius: "12px",
+                  background: settings.soundAlert ? "var(--primary-color)" : "var(--border-color)",
+                  border: "none",
+                  cursor: "pointer",
+                  position: "relative",
+                  transition: "background 0.2s"
+                },
+                children: /* @__PURE__ */ jsxRuntimeExports.jsx(
+                  "div",
+                  {
+                    style: {
+                      width: "20px",
+                      height: "20px",
+                      background: "white",
+                      borderRadius: "50%",
+                      position: "absolute",
+                      top: "2px",
+                      left: settings.soundAlert ? "26px" : "2px",
+                      transition: "left 0.2s"
+                    }
+                  }
+                )
+              }
+            )
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { style: { display: "block", fontSize: "13px", color: "var(--text-secondary)", marginBottom: "8px" }, children: [
+              "延迟阈值: ",
+              settings.latencyThreshold,
+              "ms"
+            ] }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "input",
+              {
+                type: "range",
+                min: "50",
+                max: "500",
+                step: "10",
+                value: settings.latencyThreshold,
+                onChange: (e) => updateSettings({ latencyThreshold: parseInt(e.target.value) }),
+                style: { width: "100%" }
+              }
+            )
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { style: { display: "block", fontSize: "13px", color: "var(--text-secondary)", marginBottom: "8px" }, children: [
+              "丢包率阈值: ",
+              settings.packetLossThreshold,
+              "%"
+            ] }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "input",
+              {
+                type: "range",
+                min: "0",
+                max: "50",
+                step: "5",
+                value: settings.packetLossThreshold,
+                onChange: (e) => updateSettings({ packetLossThreshold: parseInt(e.target.value) }),
+                style: { width: "100%" }
+              }
+            )
+          ] })
+        ] })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("h4", { style: { fontSize: "14px", fontWeight: 600, color: "var(--text-color)", marginBottom: "16px" }, children: "悬浮窗设置" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: "16px" }, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between" }, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: "13px", color: "var(--text-secondary)" }, children: "悬浮窗控制" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "button",
+              {
+                onClick: toggleFloatingWindow,
+                className: "btn btn-primary",
+                children: "打开悬浮窗"
+              }
+            )
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between" }, children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { style: { fontSize: "13px", color: "var(--text-secondary)" }, children: "悬浮窗置顶" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "button",
+              {
+                onClick: () => window.electronAPI.updateFloatingWindowConfig({ alwaysOnTop: !floatingConfig.alwaysOnTop }),
+                style: {
+                  width: "48px",
+                  height: "24px",
+                  borderRadius: "12px",
+                  background: floatingConfig.alwaysOnTop ? "var(--primary-color)" : "var(--border-color)",
+                  border: "none",
+                  cursor: "pointer",
+                  position: "relative",
+                  transition: "background 0.2s"
+                },
+                children: /* @__PURE__ */ jsxRuntimeExports.jsx(
+                  "div",
+                  {
+                    style: {
+                      width: "20px",
+                      height: "20px",
+                      background: "white",
+                      borderRadius: "50%",
+                      position: "absolute",
+                      top: "2px",
+                      left: floatingConfig.alwaysOnTop ? "26px" : "2px",
+                      transition: "left 0.2s"
+                    }
+                  }
+                )
+              }
+            )
+          ] })
+        ] })
+      ] })
+    ] });
+  };
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { padding: "24px" }, children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "24px" }, children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { style: { fontSize: "24px", fontWeight: 600, color: "var(--text-color)", margin: 0 }, children: "网络环境监控" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: { fontSize: "14px", color: "var(--text-secondary)", margin: "4px 0 0 0" }, children: "实时监控网络连接质量和延迟变化" })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", gap: "12px" }, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          "button",
+          {
+            onClick: toggleFloatingWindow,
+            className: "btn btn-secondary",
+            children: "🪟 悬浮窗"
+          }
+        ),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          "button",
+          {
+            onClick: toggleMonitor,
+            className: "btn",
+            style: {
+              background: isRunning ? "var(--error-color)" : "var(--primary-color)",
+              color: "white"
+            },
+            children: isRunning ? "停止监控" : "开始监控"
+          }
+        )
+      ] })
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: {
+      display: "grid",
+      gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
+      gap: "16px",
+      marginBottom: "24px"
+    }, children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "card", style: { padding: "16px", margin: 0 }, children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", gap: "12px" }, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          "div",
+          {
+            style: {
+              width: "12px",
+              height: "12px",
+              borderRadius: "50%",
+              background: getStatusColor(currentData?.alive ?? true),
+              animation: isRunning ? "pulse 2s infinite" : "none"
+            }
+          }
+        ),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: { fontSize: "12px", color: "var(--text-secondary)", margin: 0 }, children: "连接状态" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: { fontSize: "20px", fontWeight: 600, color: "var(--text-color)", margin: "4px 0 0 0" }, children: currentData?.alive ?? true ? "在线" : "离线" })
+        ] })
+      ] }) }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "card", style: { padding: "16px", margin: 0 }, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: { fontSize: "12px", color: "var(--text-secondary)", margin: 0 }, children: "当前延迟" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { style: {
+          fontSize: "28px",
+          fontWeight: 700,
+          color: getLatencyColor(currentData?.time ?? 0),
+          margin: "4px 0 0 0"
+        }, children: [
+          (currentData?.time ?? 0).toFixed(0),
+          "ms"
+        ] })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "card", style: { padding: "16px", margin: 0 }, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: { fontSize: "12px", color: "var(--text-secondary)", margin: 0 }, children: "网络可用性" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { style: { fontSize: "28px", fontWeight: 700, color: "var(--success-color)", margin: "4px 0 0 0" }, children: [
+          stats?.availability.toFixed(1) ?? 100,
+          "%"
+        ] })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "card", style: { padding: "16px", margin: 0 }, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { style: { fontSize: "12px", color: "var(--text-secondary)", margin: 0 }, children: "平均延迟" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { style: { fontSize: "28px", fontWeight: 700, color: "var(--primary-color)", margin: "4px 0 0 0" }, children: [
+          (stats?.avgLatency ?? 0).toFixed(0),
+          "ms"
+        ] })
+      ] })
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "card", style: { marginBottom: "20px" }, children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "16px" }, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: "card-title", style: { margin: 0 }, children: "延迟趋势图" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", gap: "8px" }, children: [1, 5, 15].map((range) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
+          "button",
+          {
+            onClick: () => handleTimeRangeChange(range),
+            className: "btn",
+            style: {
+              padding: "6px 12px",
+              fontSize: "12px",
+              background: timeRange === range ? "var(--primary-color)" : "var(--bg-color)",
+              color: timeRange === range ? "white" : "var(--text-color)",
+              border: timeRange === range ? "none" : "1px solid var(--border-color)"
+            },
+            children: [
+              "最近",
+              range,
+              "分钟"
+            ]
+          },
+          range
+        )) })
+      ] }),
+      renderChart()
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "card", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { style: { display: "flex", borderBottom: "1px solid var(--border-color)" }, children: [
+        { key: "chart", label: "趋势图" },
+        { key: "events", label: "事件记录" },
+        { key: "settings", label: "设置" }
+      ].map((tab) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+        "button",
+        {
+          onClick: () => setActiveTab(tab.key),
+          style: {
+            padding: "12px 24px",
+            fontSize: "14px",
+            fontWeight: 500,
+            color: activeTab === tab.key ? "var(--primary-color)" : "var(--text-secondary)",
+            background: "transparent",
+            border: "none",
+            borderBottom: activeTab === tab.key ? "2px solid var(--primary-color)" : "2px solid transparent",
+            cursor: "pointer",
+            transition: "all 0.2s"
+          },
+          children: tab.label
+        },
+        tab.key
+      )) }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { style: { padding: "16px" }, children: [
+        activeTab === "chart" && renderChart(),
+        activeTab === "events" && renderEvents(),
+        activeTab === "settings" && renderSettings()
+      ] })
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("style", { children: `
+          @keyframes pulse {
+            0%, 100% {
+              opacity: 1;
+            }
+            50% {
+              opacity: 0.5;
+            }
+          }
+        ` })
+  ] });
+}
 const App = () => {
   const [activeTab, setActiveTab] = reactExports.useState("local");
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "app", children: [
@@ -12986,16 +13508,25 @@ const App = () => {
           onClick: () => setActiveTab("diag"),
           children: "网络诊断"
         }
+      ),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(
+        "button",
+        {
+          className: `tab-btn ${activeTab === "monitor" ? "active" : ""}`,
+          onClick: () => setActiveTab("monitor"),
+          children: "网络监控"
+        }
       )
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("main", { className: "tab-content", children: [
       activeTab === "local" && /* @__PURE__ */ jsxRuntimeExports.jsx(LocalIP, {}),
       activeTab === "query" && /* @__PURE__ */ jsxRuntimeExports.jsx(IPQuery, {}),
       activeTab === "ping" && /* @__PURE__ */ jsxRuntimeExports.jsx(PingTest, {}),
-      activeTab === "diag" && /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkDiag, {})
+      activeTab === "diag" && /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkDiag, {}),
+      activeTab === "monitor" && /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkMonitor, {})
     ] })
   ] });
 };
-ReactDOM.createRoot(document.getElementById("root")).render(
-  /* @__PURE__ */ jsxRuntimeExports.jsx(React$2.StrictMode, { children: /* @__PURE__ */ jsxRuntimeExports.jsx(App, {}) })
+clientExports.createRoot(document.getElementById("root")).render(
+  /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.StrictMode, { children: /* @__PURE__ */ jsxRuntimeExports.jsx(App, {}) })
 );

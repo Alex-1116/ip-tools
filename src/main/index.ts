@@ -1,6 +1,12 @@
 import { app, BrowserWindow } from 'electron'
 import path from 'path'
 import { fileURLToPath } from 'url'
+import './services/ip-info'
+import './services/ip-query'
+import './services/ping'
+import './services/network-diag'
+import './services/network-monitor'
+import { initNetworkMonitor } from './services/network-monitor'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -20,6 +26,8 @@ function createWindow() {
     titleBarStyle: 'hiddenInset',
     trafficLightPosition: { x: 15, y: 15 }
   })
+
+  initNetworkMonitor(mainWindow)
 
   if (VITE_DEV_SERVER_URL) {
     mainWindow.loadURL(VITE_DEV_SERVER_URL)
@@ -44,8 +52,3 @@ app.on('window-all-closed', () => {
     app.quit()
   }
 })
-
-import './services/ip-info'
-import './services/ip-query'
-import './services/ping'
-import './services/network-diag'
