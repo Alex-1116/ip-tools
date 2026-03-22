@@ -12947,8 +12947,564 @@ const NetworkDiag = () => {
     ] })
   ] }) });
 };
+const TIME_RANGES = [
+  { value: 6e4, label: "1分钟" },
+  { value: 3e5, label: "5分钟" },
+  { value: 9e5, label: "15分钟" }
+];
+const NetworkMonitor = () => {
+  const [isRunning, setIsRunning] = reactExports.useState(false);
+  const [config, setConfig] = reactExports.useState({
+    target: "8.8.8.8",
+    interval: 2e3,
+    latencyThreshold: 100,
+    packetLossThreshold: 10,
+    alertEnabled: true,
+    soundEnabled: false
+  });
+  const [dataPoints, setDataPoints] = reactExports.useState([]);
+  const [stats, setStats] = reactExports.useState(null);
+  const [events, setEvents] = reactExports.useState([]);
+  const [timeRange, setTimeRange] = reactExports.useState(6e4);
+  const [showSettings, setShowSettings] = reactExports.useState(false);
+  const [showReport, setShowReport] = reactExports.useState(false);
+  const [report, setReport] = reactExports.useState(null);
+  const [floatingVisible, setFloatingVisible] = reactExports.useState(false);
+  const canvasRef = reactExports.useRef(null);
+  const containerRef = reactExports.useRef(null);
+  reactExports.useEffect(() => {
+    const initMonitor = async () => {
+      try {
+        const status = await window.electronAPI.monitorGetStatus();
+        setIsRunning(status.running);
+        const savedConfig = await window.electronAPI.monitorGetConfig();
+        setConfig(savedConfig);
+        const savedStats = await window.electronAPI.monitorGetStats();
+        setStats(savedStats);
+        const savedEvents = await window.electronAPI.monitorGetEvents(50);
+        setEvents(savedEvents);
+        const savedData = await window.electronAPI.monitorGetData(timeRange);
+        setDataPoints(savedData);
+        const floatingStatus = await window.electronAPI.getFloatingStatus();
+        setFloatingVisible(floatingStatus.visible);
+      } catch (error) {
+        console.error("Failed to initialize monitor:", error);
+      }
+    };
+    initMonitor();
+  }, [timeRange]);
+  reactExports.useEffect(() => {
+    const unsubscribeData = window.electronAPI.onMonitorData((data) => {
+      setDataPoints((prev) => {
+        const newPoints = [...prev, data.dataPoint];
+        const cutoff = Date.now() - timeRange;
+        return newPoints.filter((p) => p.timestamp > cutoff);
+      });
+      setStats(data.stats);
+    });
+    const unsubscribeStatus = window.electronAPI.onMonitorStatus((data) => {
+      setIsRunning(data.running);
+    });
+    const unsubscribeEvent = window.electronAPI.onMonitorEvent((data) => {
+      setEvents((prev) => [data.event, ...prev].slice(0, 100));
+    });
+    return () => {
+      unsubscribeData();
+      unsubscribeStatus();
+      unsubscribeEvent();
+    };
+  }, [timeRange]);
+  const drawChart = reactExports.useCallback(() => {
+    const canvas = canvasRef.current;
+    const container = containerRef.current;
+    if (!canvas || !container) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    const rect = container.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = rect.width * dpr;
+    canvas.height = rect.height * dpr;
+    canvas.style.width = `${rect.width}px`;
+    canvas.style.height = `${rect.height}px`;
+    ctx.scale(dpr, dpr);
+    const width = rect.width;
+    const height = rect.height;
+    const padding = { top: 20, right: 20, bottom: 30, left: 50 };
+    const chartWidth = width - padding.left - padding.right;
+    const chartHeight = height - padding.top - padding.bottom;
+    ctx.fillStyle = "#f8fafc";
+    ctx.fillRect(0, 0, width, height);
+    const relevantPoints = dataPoints.filter((p) => p.timestamp > Date.now() - timeRange);
+    if (relevantPoints.length < 2) {
+      ctx.fillStyle = "#64748b";
+      ctx.font = "14px -apple-system, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("等待数据...", width / 2, height / 2);
+      return;
+    }
+    const latencies = relevantPoints.filter((p) => p.latency !== null).map((p) => p.latency);
+    const maxLatency = Math.max(...latencies, config.latencyThreshold * 1.5, 50);
+    ctx.strokeStyle = "#e2e8f0";
+    ctx.lineWidth = 1;
+    for (let i = 0; i <= 4; i++) {
+      const y = padding.top + chartHeight / 4 * i;
+      ctx.beginPath();
+      ctx.moveTo(padding.left, y);
+      ctx.lineTo(width - padding.right, y);
+      ctx.stroke();
+      const value = Math.round(maxLatency - maxLatency / 4 * i);
+      ctx.fillStyle = "#64748b";
+      ctx.font = "11px -apple-system, sans-serif";
+      ctx.textAlign = "right";
+      ctx.fillText(`${value}ms`, padding.left - 8, y + 4);
+    }
+    const thresholdY = padding.top + chartHeight * (1 - config.latencyThreshold / maxLatency);
+    ctx.strokeStyle = "#f59e0b";
+    ctx.lineWidth = 1;
+    ctx.setLineDash([5, 5]);
+    ctx.beginPath();
+    ctx.moveTo(padding.left, thresholdY);
+    ctx.lineTo(width - padding.right, thresholdY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = "rgba(239, 68, 68, 0.1)";
+    ctx.fillRect(padding.left, padding.top, chartWidth, thresholdY - padding.top);
+    const points = [];
+    relevantPoints.forEach((point, index2) => {
+      const x = padding.left + index2 / (relevantPoints.length - 1) * chartWidth;
+      const y = point.latency !== null ? padding.top + chartHeight * (1 - point.latency / maxLatency) : padding.top + chartHeight;
+      points.push({ x, y, success: point.success });
+    });
+    const gradient = ctx.createLinearGradient(0, padding.top, 0, padding.top + chartHeight);
+    gradient.addColorStop(0, "rgba(59, 130, 246, 0.3)");
+    gradient.addColorStop(1, "rgba(59, 130, 246, 0.05)");
+    ctx.beginPath();
+    ctx.moveTo(points[0].x, padding.top + chartHeight);
+    points.forEach((p) => ctx.lineTo(p.x, p.y));
+    ctx.lineTo(points[points.length - 1].x, padding.top + chartHeight);
+    ctx.closePath();
+    ctx.fillStyle = gradient;
+    ctx.fill();
+    ctx.beginPath();
+    ctx.strokeStyle = "#3b82f6";
+    ctx.lineWidth = 2;
+    points.forEach((p, i) => {
+      if (i === 0) ctx.moveTo(p.x, p.y);
+      else ctx.lineTo(p.x, p.y);
+    });
+    ctx.stroke();
+    points.forEach((p) => {
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 3, 0, Math.PI * 2);
+      ctx.fillStyle = p.success ? "#3b82f6" : "#ef4444";
+      ctx.fill();
+    });
+    const now2 = Date.now();
+    const startTime = now2 - timeRange;
+    for (let i = 0; i <= 4; i++) {
+      const x = padding.left + chartWidth / 4 * i;
+      const time = new Date(startTime + timeRange / 4 * i);
+      ctx.fillStyle = "#64748b";
+      ctx.font = "11px -apple-system, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(time.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", second: "2-digit" }), x, height - 8);
+    }
+  }, [dataPoints, timeRange, config.latencyThreshold]);
+  reactExports.useEffect(() => {
+    drawChart();
+    const handleResize = () => drawChart();
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
+  }, [drawChart]);
+  const handleStart = async () => {
+    await window.electronAPI.monitorStart();
+  };
+  const handleStop = async () => {
+    await window.electronAPI.monitorStop();
+  };
+  const handleConfigChange = async (newConfig) => {
+    const updated = await window.electronAPI.monitorUpdateConfig(newConfig);
+    setConfig(updated);
+  };
+  const handleGenerateReport = async () => {
+    const endTime = Date.now();
+    const startTime = endTime - 24 * 60 * 60 * 1e3;
+    const reportData = await window.electronAPI.monitorGetReport(startTime, endTime);
+    setReport(reportData);
+    setShowReport(true);
+  };
+  const handleClearData = async () => {
+    if (confirm("确定要清除所有监控数据吗？此操作不可恢复。")) {
+      await window.electronAPI.monitorClearData();
+      setDataPoints([]);
+      setEvents([]);
+      setStats(null);
+    }
+  };
+  const handleToggleFloating = async () => {
+    const result = await window.electronAPI.toggleFloatingWindow();
+    setFloatingVisible(result.visible);
+  };
+  const formatDuration = (ms) => {
+    const seconds = Math.floor(ms / 1e3);
+    const minutes = Math.floor(seconds / 60);
+    const hours = Math.floor(minutes / 60);
+    if (hours > 0) return `${hours}小时${minutes % 60}分钟`;
+    if (minutes > 0) return `${minutes}分钟${seconds % 60}秒`;
+    return `${seconds}秒`;
+  };
+  const formatTime = (timestamp) => {
+    return new Date(timestamp).toLocaleString("zh-CN", {
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit"
+    });
+  };
+  const getEventIcon = (type) => {
+    switch (type) {
+      case "disconnect":
+        return "🔴";
+      case "reconnect":
+        return "🟢";
+      case "high_latency":
+        return "🟡";
+      case "packet_loss":
+        return "🟠";
+      case "network_change":
+        return "🔄";
+      case "ip_change":
+        return "🌐";
+      default:
+        return "ℹ️";
+    }
+  };
+  const getEventSeverityClass = (severity) => {
+    switch (severity) {
+      case "error":
+        return "event-error";
+      case "warning":
+        return "event-warning";
+      default:
+        return "event-info";
+    }
+  };
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "network-monitor", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "card", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "card-header", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "card-title", children: "网络监控" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "card-actions", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            "button",
+            {
+              className: "btn btn-secondary",
+              onClick: () => setShowSettings(!showSettings),
+              children: showSettings ? "隐藏设置" : "设置"
+            }
+          ),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            "button",
+            {
+              className: "btn btn-secondary",
+              onClick: handleGenerateReport,
+              children: "生成报告"
+            }
+          ),
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            "button",
+            {
+              className: `btn ${floatingVisible ? "btn-primary" : "btn-secondary"}`,
+              onClick: handleToggleFloating,
+              children: floatingVisible ? "关闭悬浮窗" : "悬浮窗"
+            }
+          ),
+          isRunning ? /* @__PURE__ */ jsxRuntimeExports.jsx("button", { className: "btn btn-danger", onClick: handleStop, children: "停止监控" }) : /* @__PURE__ */ jsxRuntimeExports.jsx("button", { className: "btn btn-primary", onClick: handleStart, children: "开始监控" })
+        ] })
+      ] }),
+      showSettings && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "settings-panel", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "settings-grid", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "setting-item", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("label", { children: "监控目标" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "input",
+              {
+                type: "text",
+                className: "input",
+                value: config.target,
+                onChange: (e) => handleConfigChange({ target: e.target.value }),
+                placeholder: "IP地址或域名"
+              }
+            )
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "setting-item", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("label", { children: "Ping间隔 (毫秒)" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs(
+              "select",
+              {
+                className: "select",
+                value: config.interval,
+                onChange: (e) => handleConfigChange({ interval: parseInt(e.target.value) }),
+                children: [
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: 1e3, children: "1秒" }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: 2e3, children: "2秒" }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: 5e3, children: "5秒" }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: 1e4, children: "10秒" })
+                ]
+              }
+            )
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "setting-item", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("label", { children: "延迟阈值 (ms)" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "input",
+              {
+                type: "number",
+                className: "input",
+                value: config.latencyThreshold,
+                onChange: (e) => handleConfigChange({ latencyThreshold: parseInt(e.target.value) }),
+                min: 10,
+                max: 1e3
+              }
+            )
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "setting-item", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("label", { children: "丢包率阈值 (%)" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "input",
+              {
+                type: "number",
+                className: "input",
+                value: config.packetLossThreshold,
+                onChange: (e) => handleConfigChange({ packetLossThreshold: parseInt(e.target.value) }),
+                min: 1,
+                max: 100
+              }
+            )
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "setting-item checkbox-item", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "input",
+              {
+                type: "checkbox",
+                checked: config.alertEnabled,
+                onChange: (e) => handleConfigChange({ alertEnabled: e.target.checked })
+              }
+            ),
+            "启用告警通知"
+          ] }) }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "setting-item checkbox-item", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "input",
+              {
+                type: "checkbox",
+                checked: config.soundEnabled,
+                onChange: (e) => handleConfigChange({ soundEnabled: e.target.checked })
+              }
+            ),
+            "启用声音提示"
+          ] }) })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "settings-footer", children: /* @__PURE__ */ jsxRuntimeExports.jsx("button", { className: "btn btn-secondary btn-sm", onClick: handleClearData, children: "清除历史数据" }) })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "status-bar", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: `status-indicator ${isRunning ? "running" : "stopped"}`, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "status-dot" }),
+          isRunning ? "监控中" : "已停止"
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "status-target", children: [
+          "目标: ",
+          config.target
+        ] })
+      ] }),
+      stats && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "stats-grid", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "stat-card", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "stat-value", children: [
+            stats.availability.toFixed(1),
+            "%"
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "stat-label", children: "可用性" })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "stat-card", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "stat-value", style: { color: stats.avgLatency < config.latencyThreshold ? "#22c55e" : "#f59e0b" }, children: stats.avgLatency.toFixed(1) }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "stat-label", children: "平均延迟 (ms)" })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "stat-card", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "stat-value", children: stats.minLatency.toFixed(1) }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "stat-label", children: "最小延迟 (ms)" })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "stat-card", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "stat-value", children: stats.maxLatency.toFixed(1) }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "stat-label", children: "最大延迟 (ms)" })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "stat-card", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "stat-value", style: { color: stats.packetLossRate < config.packetLossThreshold ? "#22c55e" : "#ef4444" }, children: [
+            stats.packetLossRate.toFixed(1),
+            "%"
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "stat-label", children: "丢包率" })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "stat-card", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "stat-value", children: formatDuration(stats.uptime) }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "stat-label", children: "运行时长" })
+        ] })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "chart-section", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "chart-header", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { children: "延迟趋势" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "time-range-selector", children: TIME_RANGES.map((range) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+            "button",
+            {
+              className: `time-range-btn ${timeRange === range.value ? "active" : ""}`,
+              onClick: () => setTimeRange(range.value),
+              children: range.label
+            },
+            range.value
+          )) })
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "chart-container", ref: containerRef, children: /* @__PURE__ */ jsxRuntimeExports.jsx("canvas", { ref: canvasRef }) })
+      ] })
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "card", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "card-title", children: "网络事件" }),
+      events.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "empty-state", children: "暂无网络事件记录" }) : /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "events-list", children: events.map((event) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: `event-item ${getEventSeverityClass(event.severity)}`, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "event-icon", children: getEventIcon(event.type) }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "event-content", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "event-details", children: event.details }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "event-time", children: formatTime(event.timestamp) })
+        ] })
+      ] }, event.id)) })
+    ] }),
+    showReport && report && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "modal-overlay", onClick: () => setShowReport(false), children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "modal-content", onClick: (e) => e.stopPropagation(), children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "modal-header", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { children: "网络监控报告" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("button", { className: "modal-close", onClick: () => setShowReport(false), children: "×" })
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "modal-body", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "report-period", children: [
+          "报告周期: ",
+          formatTime(report.startTime),
+          " - ",
+          formatTime(report.endTime)
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "report-stats", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "report-stat-item", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "report-stat-label", children: "可用性" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "report-stat-value", children: [
+              report.stats.availability.toFixed(2),
+              "%"
+            ] })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "report-stat-item", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "report-stat-label", children: "平均延迟" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "report-stat-value", children: [
+              report.stats.avgLatency.toFixed(2),
+              " ms"
+            ] })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "report-stat-item", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "report-stat-label", children: "最小延迟" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "report-stat-value", children: [
+              report.stats.minLatency.toFixed(2),
+              " ms"
+            ] })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "report-stat-item", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "report-stat-label", children: "最大延迟" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "report-stat-value", children: [
+              report.stats.maxLatency.toFixed(2),
+              " ms"
+            ] })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "report-stat-item", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "report-stat-label", children: "丢包率" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "report-stat-value", children: [
+              report.stats.packetLossRate.toFixed(2),
+              "%"
+            ] })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "report-stat-item", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "report-stat-label", children: "总测试次数" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "report-stat-value", children: report.stats.totalPings })
+          ] })
+        ] }),
+        report.events.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "report-events", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("h3", { children: [
+            "事件记录 (",
+            report.events.length,
+            ")"
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "report-events-list", children: report.events.slice(0, 20).map((event) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "report-event-item", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: getEventIcon(event.type) }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: event.details }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: formatTime(event.timestamp) })
+          ] }, event.id)) })
+        ] })
+      ] })
+    ] }) })
+  ] });
+};
+const FloatingMonitor = () => {
+  const [currentLatency, setCurrentLatency] = reactExports.useState(null);
+  const [isOnline, setIsOnline] = reactExports.useState(true);
+  const [stats, setStats] = reactExports.useState(null);
+  reactExports.useEffect(() => {
+    const init = async () => {
+      const status = await window.electronAPI.monitorGetStatus();
+      if (status.running) {
+        const savedStats = await window.electronAPI.monitorGetStats();
+        setStats(savedStats);
+      }
+    };
+    init();
+    const unsubscribeData = window.electronAPI.onMonitorData((data) => {
+      setCurrentLatency(data.dataPoint.latency);
+      setIsOnline(data.dataPoint.success);
+      setStats(data.stats);
+    });
+    return () => {
+      unsubscribeData();
+    };
+  }, []);
+  const handleClose = async () => {
+    await window.electronAPI.closeFloatingWindow();
+  };
+  const getLatencyColor = (latency) => {
+    if (latency === null) return "#ef4444";
+    if (latency < 50) return "#22c55e";
+    if (latency < 100) return "#f59e0b";
+    return "#ef4444";
+  };
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "floating-window", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "floating-header", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: `floating-status ${isOnline ? "online" : "offline"}` }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "floating-title", children: "网络监控" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("button", { className: "floating-close", onClick: handleClose, children: "×" })
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "floating-content", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "floating-latency", style: { color: getLatencyColor(currentLatency) }, children: currentLatency !== null ? `${Math.round(currentLatency)}ms` : "--" }),
+      stats && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "floating-stats", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
+        "可用性: ",
+        stats.availability.toFixed(0),
+        "%"
+      ] }) })
+    ] })
+  ] });
+};
 const App = () => {
   const [activeTab, setActiveTab] = reactExports.useState("local");
+  const [isFloating, setIsFloating] = reactExports.useState(false);
+  reactExports.useEffect(() => {
+    const checkFloating = () => {
+      setIsFloating(window.location.hash === "#floating");
+    };
+    checkFloating();
+    window.addEventListener("hashchange", checkFloating);
+    return () => window.removeEventListener("hashchange", checkFloating);
+  }, []);
+  if (isFloating) {
+    return /* @__PURE__ */ jsxRuntimeExports.jsx(FloatingMonitor, {});
+  }
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "app", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("header", { className: "app-header", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("h1", { children: "IP Tools" }),
@@ -12986,13 +13542,22 @@ const App = () => {
           onClick: () => setActiveTab("diag"),
           children: "网络诊断"
         }
+      ),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(
+        "button",
+        {
+          className: `tab-btn ${activeTab === "monitor" ? "active" : ""}`,
+          onClick: () => setActiveTab("monitor"),
+          children: "网络监控"
+        }
       )
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("main", { className: "tab-content", children: [
       activeTab === "local" && /* @__PURE__ */ jsxRuntimeExports.jsx(LocalIP, {}),
       activeTab === "query" && /* @__PURE__ */ jsxRuntimeExports.jsx(IPQuery, {}),
       activeTab === "ping" && /* @__PURE__ */ jsxRuntimeExports.jsx(PingTest, {}),
-      activeTab === "diag" && /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkDiag, {})
+      activeTab === "diag" && /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkDiag, {}),
+      activeTab === "monitor" && /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkMonitor, {})
     ] })
   ] });
 };

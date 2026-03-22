@@ -73,3 +73,54 @@ export interface QueryHistory {
   result: unknown
   timestamp: number
 }
+
+export interface MonitorConfig {
+  target: string
+  interval: number
+  latencyThreshold: number
+  packetLossThreshold: number
+  alertEnabled: boolean
+  soundEnabled: boolean
+}
+
+export interface MonitorDataPoint {
+  timestamp: number
+  latency: number | null
+  success: boolean
+  packetLoss: number
+}
+
+export interface NetworkEvent {
+  id: string
+  type: 'disconnect' | 'reconnect' | 'high_latency' | 'packet_loss' | 'network_change' | 'ip_change'
+  timestamp: number
+  details: string
+  severity: 'info' | 'warning' | 'error'
+}
+
+export interface MonitorStats {
+  uptime: number
+  avgLatency: number
+  minLatency: number
+  maxLatency: number
+  packetLossRate: number
+  totalPings: number
+  successfulPings: number
+  availability: number
+}
+
+export interface MonitorReport {
+  startTime: number
+  endTime: number
+  stats: MonitorStats
+  events: NetworkEvent[]
+  dataPoints: MonitorDataPoint[]
+}
+
+export interface NetworkChangeInfo {
+  previousIP?: string
+  currentIP?: string
+  previousInterface?: string
+  currentInterface?: string
+  changeType: 'wifi_switch' | 'interface_change' | 'ip_change'
+}

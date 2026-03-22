@@ -9,5 +9,33 @@ electron.contextBridge.exposeInMainWorld("electronAPI", {
   dnsLookup: (domain, type) => electron.ipcRenderer.invoke("dns-lookup", domain, type),
   whois: (domain) => electron.ipcRenderer.invoke("whois", domain),
   getHistory: () => electron.ipcRenderer.invoke("get-history"),
-  clearHistory: () => electron.ipcRenderer.invoke("clear-history")
+  clearHistory: () => electron.ipcRenderer.invoke("clear-history"),
+  monitorStart: () => electron.ipcRenderer.invoke("monitor-start"),
+  monitorStop: () => electron.ipcRenderer.invoke("monitor-stop"),
+  monitorGetConfig: () => electron.ipcRenderer.invoke("monitor-get-config"),
+  monitorUpdateConfig: (config) => electron.ipcRenderer.invoke("monitor-update-config", config),
+  monitorGetStatus: () => electron.ipcRenderer.invoke("monitor-get-status"),
+  monitorGetStats: (timeRange) => electron.ipcRenderer.invoke("monitor-get-stats", timeRange),
+  monitorGetData: (timeRange) => electron.ipcRenderer.invoke("monitor-get-data", timeRange),
+  monitorGetEvents: (limit) => electron.ipcRenderer.invoke("monitor-get-events", limit),
+  monitorGetReport: (startTime, endTime) => electron.ipcRenderer.invoke("monitor-get-report", startTime, endTime),
+  monitorClearData: () => electron.ipcRenderer.invoke("monitor-clear-data"),
+  onMonitorData: (callback) => {
+    const listener = (_event, data) => callback(data);
+    electron.ipcRenderer.on("monitor-data", listener);
+    return () => electron.ipcRenderer.removeListener("monitor-data", listener);
+  },
+  onMonitorStatus: (callback) => {
+    const listener = (_event, data) => callback(data);
+    electron.ipcRenderer.on("monitor-status", listener);
+    return () => electron.ipcRenderer.removeListener("monitor-status", listener);
+  },
+  onMonitorEvent: (callback) => {
+    const listener = (_event, data) => callback(data);
+    electron.ipcRenderer.on("monitor-event", listener);
+    return () => electron.ipcRenderer.removeListener("monitor-event", listener);
+  },
+  toggleFloatingWindow: () => electron.ipcRenderer.invoke("toggle-floating-window"),
+  closeFloatingWindow: () => electron.ipcRenderer.invoke("close-floating-window"),
+  getFloatingStatus: () => electron.ipcRenderer.invoke("get-floating-status")
 });
