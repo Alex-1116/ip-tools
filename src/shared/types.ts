@@ -74,8 +74,15 @@ export interface QueryHistory {
   timestamp: number
 }
 
+export interface MonitorTarget {
+  id: string
+  name: string
+  host: string
+  enabled: boolean
+}
+
 export interface MonitorConfig {
-  target: string
+  targets: MonitorTarget[]
   interval: number
   latencyThreshold: number
   packetLossThreshold: number
@@ -84,6 +91,7 @@ export interface MonitorConfig {
 }
 
 export interface MonitorDataPoint {
+  targetId: string
   timestamp: number
   latency: number | null
   success: boolean
@@ -93,12 +101,16 @@ export interface MonitorDataPoint {
 export interface NetworkEvent {
   id: string
   type: 'disconnect' | 'reconnect' | 'high_latency' | 'packet_loss' | 'network_change' | 'ip_change'
+  targetId?: string
+  targetName?: string
   timestamp: number
   details: string
   severity: 'info' | 'warning' | 'error'
 }
 
-export interface MonitorStats {
+export interface TargetMonitorStats {
+  targetId: string
+  targetName: string
   uptime: number
   avgLatency: number
   minLatency: number
@@ -107,6 +119,17 @@ export interface MonitorStats {
   totalPings: number
   successfulPings: number
   availability: number
+  status: 'normal' | 'warning' | 'error'
+  currentLatency: number | null
+}
+
+export interface MonitorStats {
+  targets: TargetMonitorStats[]
+  overall: {
+    totalPings: number
+    successfulPings: number
+    avgAvailability: number
+  }
 }
 
 export interface MonitorReport {

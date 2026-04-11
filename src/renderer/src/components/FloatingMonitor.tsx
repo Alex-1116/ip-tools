@@ -17,8 +17,6 @@ const FloatingMonitor: React.FC = () => {
     init()
 
     const unsubscribeData = window.electronAPI.onMonitorData((data) => {
-      setCurrentLatency(data.dataPoint.latency)
-      setIsOnline(data.dataPoint.success)
       setStats(data.stats)
     })
 
@@ -46,12 +44,21 @@ const FloatingMonitor: React.FC = () => {
         <button className="floating-close" onClick={handleClose}>×</button>
       </div>
       <div className="floating-content">
-        <div className="floating-latency" style={{ color: getLatencyColor(currentLatency) }}>
-          {currentLatency !== null ? `${Math.round(currentLatency)}ms` : '--'}
-        </div>
-        {stats && (
-          <div className="floating-stats">
-            <span>可用性: {stats.availability.toFixed(0)}%</span>
+        {stats && stats.targets.length > 0 ? (
+          stats.targets.map(target => (
+            <div key={target.targetId} className="floating-target">
+              <div className="floating-target-name">{target.targetName}</div>
+              <div className="floating-latency" style={{ color: getLatencyColor(target.currentLatency) }}>
+                {target.currentLatency !== null ? `${Math.round(target.currentLatency)}ms` : '--'}
+              </div>
+              <div className="floating-availability">
+                {target.availability.toFixed(0)}%
+              </div>
+            </div>
+          ))
+        ) : (
+          <div className="floating-empty">
+            暂无监控数据
           </div>
         )}
       </div>
