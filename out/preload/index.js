@@ -18,8 +18,13 @@ electron.contextBridge.exposeInMainWorld("electronAPI", {
   monitorGetStats: (timeRange) => electron.ipcRenderer.invoke("monitor-get-stats", timeRange),
   monitorGetData: (timeRange) => electron.ipcRenderer.invoke("monitor-get-data", timeRange),
   monitorGetEvents: (limit) => electron.ipcRenderer.invoke("monitor-get-events", limit),
+  monitorGetTargetEvents: (targetId, limit) => electron.ipcRenderer.invoke("monitor-get-target-events", targetId, limit),
   monitorGetReport: (startTime, endTime) => electron.ipcRenderer.invoke("monitor-get-report", startTime, endTime),
   monitorClearData: () => electron.ipcRenderer.invoke("monitor-clear-data"),
+  monitorGetTargets: () => electron.ipcRenderer.invoke("monitor-get-targets"),
+  monitorAddTarget: (target) => electron.ipcRenderer.invoke("monitor-add-target", target),
+  monitorRemoveTarget: (targetId) => electron.ipcRenderer.invoke("monitor-remove-target", targetId),
+  monitorUpdateTarget: (targetId, updates) => electron.ipcRenderer.invoke("monitor-update-target", targetId, updates),
   onMonitorData: (callback) => {
     const listener = (_event, data) => callback(data);
     electron.ipcRenderer.on("monitor-data", listener);
