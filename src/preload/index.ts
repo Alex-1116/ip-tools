@@ -18,7 +18,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.invoke('monitor-update-config', config),
   monitorGetStatus: () => ipcRenderer.invoke('monitor-get-status'),
   monitorGetStats: (timeRange?: number) => ipcRenderer.invoke('monitor-get-stats', timeRange),
-  monitorGetData: (timeRange?: number) => ipcRenderer.invoke('monitor-get-data', timeRange),
+  monitorGetData: (targetId?: string, timeRange?: number) => ipcRenderer.invoke('monitor-get-data', targetId, timeRange),
+  monitorAddTarget: (target: Omit<import('../shared/types').MonitorTarget, 'id'>) => 
+    ipcRenderer.invoke('monitor-add-target', target),
+  monitorRemoveTarget: (targetId: string) => ipcRenderer.invoke('monitor-remove-target', targetId),
+  monitorUpdateTarget: (targetId: string, updates: Partial<import('../shared/types').MonitorTarget>) => 
+    ipcRenderer.invoke('monitor-update-target', targetId, updates),
   monitorGetEvents: (limit?: number) => ipcRenderer.invoke('monitor-get-events', limit),
   monitorGetReport: (startTime: number, endTime: number) => 
     ipcRenderer.invoke('monitor-get-report', startTime, endTime),
