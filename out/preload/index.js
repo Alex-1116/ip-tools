@@ -15,11 +15,16 @@ electron.contextBridge.exposeInMainWorld("electronAPI", {
   monitorGetConfig: () => electron.ipcRenderer.invoke("monitor-get-config"),
   monitorUpdateConfig: (config) => electron.ipcRenderer.invoke("monitor-update-config", config),
   monitorGetStatus: () => electron.ipcRenderer.invoke("monitor-get-status"),
-  monitorGetStats: (timeRange) => electron.ipcRenderer.invoke("monitor-get-stats", timeRange),
-  monitorGetData: (timeRange) => electron.ipcRenderer.invoke("monitor-get-data", timeRange),
-  monitorGetEvents: (limit) => electron.ipcRenderer.invoke("monitor-get-events", limit),
-  monitorGetReport: (startTime, endTime) => electron.ipcRenderer.invoke("monitor-get-report", startTime, endTime),
-  monitorClearData: () => electron.ipcRenderer.invoke("monitor-clear-data"),
+  monitorAddTarget: (target) => electron.ipcRenderer.invoke("monitor-add-target", target),
+  monitorRemoveTarget: (targetId) => electron.ipcRenderer.invoke("monitor-remove-target", targetId),
+  monitorUpdateTarget: (targetId, updates) => electron.ipcRenderer.invoke("monitor-update-target", targetId, updates),
+  monitorGetTargetStats: (targetId, timeRange) => electron.ipcRenderer.invoke("monitor-get-target-stats", targetId, timeRange),
+  monitorGetAllStats: (timeRange) => electron.ipcRenderer.invoke("monitor-get-all-stats", timeRange),
+  monitorGetData: (targetId, timeRange) => electron.ipcRenderer.invoke("monitor-get-data", targetId, timeRange),
+  monitorGetAllData: (timeRange) => electron.ipcRenderer.invoke("monitor-get-all-data", timeRange),
+  monitorGetEvents: (targetId, limit) => electron.ipcRenderer.invoke("monitor-get-events", targetId, limit),
+  monitorGetTargetReport: (targetId, startTime, endTime) => electron.ipcRenderer.invoke("monitor-get-target-report", targetId, startTime, endTime),
+  monitorClearData: (targetId) => electron.ipcRenderer.invoke("monitor-clear-data", targetId),
   onMonitorData: (callback) => {
     const listener = (_event, data) => callback(data);
     electron.ipcRenderer.on("monitor-data", listener);

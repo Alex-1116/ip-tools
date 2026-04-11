@@ -1,17 +1,22 @@
 import type { 
-  LocalIPInfo, IPLocation, PingResult, TracertHop, DNSRecord, WhoisResult, QueryHistory,
-  MonitorConfig, MonitorDataPoint, MonitorStats, NetworkEvent, MonitorReport
+  MonitorConfig,
+  MonitorTarget,
+  MonitorDataPoint,
+  TargetStats,
+  AllTargetsStats,
+  NetworkEvent,
+  TargetReport
 } from '../../shared/types'
 
 export interface ElectronAPI {
-  getLocalIPInfo: () => Promise<LocalIPInfo>
-  getPublicIP: () => Promise<string | null>
-  queryIPLocation: (ip: string) => Promise<IPLocation | null>
-  ping: (host: string, count?: number) => Promise<PingResult>
-  tracert: (host: string) => Promise<TracertHop[]>
-  dnsLookup: (domain: string, type?: string) => Promise<DNSRecord[]>
-  whois: (domain: string) => Promise<WhoisResult | null>
-  getHistory: () => Promise<QueryHistory[]>
+  getLocalIPInfo: () => Promise<import('../../shared/types').LocalIPInfo>
+  getPublicIP: () => Promise<string>
+  queryIPLocation: (ip: string) => Promise<import('../../shared/types').IPLocation>
+  ping: (host: string, count?: number) => Promise<import('../../shared/types').PingResult>
+  tracert: (host: string) => Promise<import('../../shared/types').TracertHop[]>
+  dnsLookup: (domain: string, type?: string) => Promise<import('../../shared/types').DNSRecord[]>
+  whois: (domain: string) => Promise<import('../../shared/types').WhoisResult>
+  getHistory: () => Promise<import('../../shared/types').QueryHistory[]>
   clearHistory: () => Promise<void>
   
   monitorStart: () => Promise<{ success: boolean }>
@@ -19,13 +24,23 @@ export interface ElectronAPI {
   monitorGetConfig: () => Promise<MonitorConfig>
   monitorUpdateConfig: (config: Partial<MonitorConfig>) => Promise<MonitorConfig>
   monitorGetStatus: () => Promise<{ running: boolean }>
-  monitorGetStats: (timeRange?: number) => Promise<MonitorStats>
-  monitorGetData: (timeRange?: number) => Promise<MonitorDataPoint[]>
-  monitorGetEvents: (limit?: number) => Promise<NetworkEvent[]>
-  monitorGetReport: (startTime: number, endTime: number) => Promise<MonitorReport>
-  monitorClearData: () => Promise<{ success: boolean }>
   
-  onMonitorData: (callback: (data: { dataPoint: MonitorDataPoint; stats: MonitorStats }) => void) => () => void
+  monitorAddTarget: (target: Omit<MonitorTarget, 'id'>) => Promise<MonitorTarget>
+  monitorRemoveTarget: (targetId: string) => Promise<boolean>
+  monitorUpdateTarget: (targetId: string, updates: Partial<MonitorTarget>) => Promise<MonitorTarget | null>
+  monitorGetTargetStats: (targetId: string, timeRange?: number) => Promise<TargetStats>
+  monitorGetAllStats: (timeRange?: number) => Promise<AllTargetsStats>
+  monitorGetData: (targetId: string, timeRange?: number) => Promise<MonitorDataPoint[]>
+  monitorGetAllData: (timeRange?: number) => Promise<{ [targetId: string]: MonitorDataPoint[] }>
+  monitorGetEvents: (targetId?: string, limit?: number) => Promise<NetworkEvent[]>
+  monitorGetTargetReport: (targetId: string, startTime: number, endTime: number) => Promise<TargetReport>
+  monitorClearData: (targetId?: string) => Promise<{ success: boolean }>
+  
+  onMonitorData: (callback: (data: { 
+    targetId: string
+    dataPoint: MonitorDataPoint
+    stats: TargetStats 
+  }) => void) => () => void
   onMonitorStatus: (callback: (data: { running: boolean }) => void) => () => void
   onMonitorEvent: (callback: (data: { event: NetworkEvent }) => void) => () => void
   
@@ -39,5 +54,3 @@ declare global {
     electronAPI: ElectronAPI
   }
 }
-
-export {}
