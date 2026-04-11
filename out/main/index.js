@@ -32,7 +32,11 @@ const DATA_FILE = path__namespace.join(DATA_DIR, "monitor-data.json");
 const EVENTS_FILE = path__namespace.join(DATA_DIR, "events.json");
 const CONFIG_FILE = path__namespace.join(DATA_DIR, "config.json");
 const DEFAULT_CONFIG = {
-  target: "8.8.8.8",
+  targets: [
+    { id: "gateway", name: "本地网关", address: "192.168.1.1", enabled: true },
+    { id: "google-dns", name: "Google DNS", address: "8.8.8.8", enabled: true },
+    { id: "china-dns", name: "阿里DNS", address: "114.114.114.114", enabled: true }
+  ],
   interval: 2e3,
   latencyThreshold: 100,
   packetLossThreshold: 10,
@@ -47,13 +51,14 @@ class NetworkMonitor {
   events = [];
   lastIP = "";
   lastInterface = "";
-  consecutiveFailures = 0;
-  wasDisconnected = false;
   mainWindow = null;
+  targetStates = /* @__PURE__ */ new Map();
+  startTime = 0;
   constructor() {
     this.ensureDataDir();
     this.loadData();
     this.loadConfig();
+    this.initTargetStates();
     this.startNetworkChangeDetection();
   }
   ensureDataDir() {
@@ -80,7 +85,11 @@ class NetworkMonitor {
   loadConfig() {
     try {
       if (fs__namespace.existsSync(CONFIG_FILE)) {
-        this.config = { ...DEFAULT_CONFIG, ...JSON.parse(fs__namespace.readFileSync(CONFIG_FILE, "utf-8")) };
+        const savedConfig = JSON.parse(fs__namespace.readFileSync(CONFIG_FILE, "utf-8"));
+        this.config = { ...DEFAULT_CONFIG, ...savedConfig };
+        if (!this.config.targets || this.config.targets.length === 0) {
+          this.config.targets = DEFAULT_CONFIG.targets;
+        }
       }
     } catch (error) {
       console.error("Failed to load config:", error);
@@ -101,6 +110,19 @@ class NetworkMonitor {
       console.error("Failed to save config:", error);
     }
   }
+  initTargetStates() {
+    this.targetStates.clear();
+    for (const target of this.config.targets) {
+      if (target.enabled) {
+        this.targetStates.set(target.id, {
+          target,
+          consecutiveFailures: 0,
+          wasDisconnected: false,
+          lastLatency: null
+        });
+      }
+    }
+  }
   setMainWindow(window) {
     this.mainWindow = window;
   }
@@ -110,16 +132,47 @@ class NetworkMonitor {
   updateConfig(newConfig) {
     this.config = { ...this.config, ...newConfig };
     this.saveConfig();
+    this.initTargetStates();
     return this.getConfig();
+  }
+  addTarget(target) {
+    const newTarget = {
+      ...target,
+      id: `target-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`
+    };
+    this.config.targets.push(newTarget);
+    this.saveConfig();
+    this.initTargetStates();
+    return newTarget;
+  }
+  removeTarget(targetId) {
+    const index = this.config.targets.findIndex((t) => t.id === targetId);
+    if (index > -1) {
+      this.config.targets.splice(index, 1);
+      this.saveConfig();
+      this.initTargetStates();
+      return true;
+    }
+    return false;
+  }
+  updateTarget(targetId, updates) {
+    const target = this.config.targets.find((t) => t.id === targetId);
+    if (target) {
+      Object.assign(target, updates);
+      this.saveConfig();
+      this.initTargetStates();
+      return target;
+    }
+    return null;
   }
   async start() {
     if (this.isRunning) return;
     this.isRunning = true;
-    this.consecutiveFailures = 0;
-    this.wasDisconnected = false;
+    this.startTime = Date.now();
+    this.initTargetStates();
     await this.captureInitialState();
-    this.runPing();
-    this.intervalId = setInterval(() => this.runPing(), this.config.interval);
+    this.runPingCycle();
+    this.intervalId = setInterval(() => this.runPingCycle(), this.config.interval);
     this.sendToRenderer("monitor-status", { running: true });
   }
   stop() {
@@ -176,14 +229,24 @@ class NetworkMonitor {
         currentInterface,
         changeType: this.lastInterface !== currentInterface ? "wifi_switch" : "ip_change"
       };
-      this.addEvent("network_change", `网络切换: ${this.lastIP} -> ${currentIP}`, "info", changeInfo);
+      this.addEvent("network", "network_change", `网络切换: ${this.lastIP} -> ${currentIP}`, "info", changeInfo);
     }
     this.lastIP = currentIP;
     this.lastInterface = currentInterface;
   }
-  async runPing() {
+  async runPingCycle() {
+    const enabledTargets = this.config.targets.filter((t) => t.enabled);
+    if (enabledTargets.length === 0) return;
+    const pingPromises = enabledTargets.map((target) => this.pingTarget(target));
+    await Promise.all(pingPromises);
+    this.sendToRenderer("monitor-data", {
+      dataPoints: this.dataPoints.slice(-enabledTargets.length),
+      stats: this.calculateStats()
+    });
+  }
+  async pingTarget(target) {
     const isWindows = process.platform === "win32";
-    const args = isWindows ? ["-n", "1", "-w", "2000", this.config.target] : ["-c", "1", "-W", "2", this.config.target];
+    const args = isWindows ? ["-n", "1", "-w", "2000", target.address] : ["-c", "1", "-W", "2", target.address];
     return new Promise((resolve) => {
       const pingProcess = child_process.spawn("ping", args);
       let output = "";
@@ -208,56 +271,55 @@ class NetworkMonitor {
             latency = parseFloat(timeMatch[1]);
           }
         }
-        if (success && latency !== null) {
-          this.consecutiveFailures = 0;
-          if (this.wasDisconnected) {
-            this.wasDisconnected = false;
-            this.addEvent("reconnect", `网络恢复连接到 ${this.config.target}`, "info");
-            this.sendAlert("网络恢复", `已重新连接到 ${this.config.target}`);
-          }
-          if (latency > this.config.latencyThreshold) {
-            this.addEvent("high_latency", `高延迟警告: ${latency.toFixed(1)}ms`, "warning");
-            if (this.config.alertEnabled) {
-              this.sendAlert("高延迟警告", `延迟 ${latency.toFixed(1)}ms 超过阈值 ${this.config.latencyThreshold}ms`);
-            }
-          }
-        } else {
-          this.consecutiveFailures++;
-          if (!this.wasDisconnected && this.consecutiveFailures >= 3) {
-            this.wasDisconnected = true;
-            this.addEvent("disconnect", `网络断开: 无法连接到 ${this.config.target}`, "error");
-            this.sendAlert("网络断开", `无法连接到 ${this.config.target}`);
-          }
+        const state = this.targetStates.get(target.id);
+        if (state) {
+          this.processPingResult(target, state, success, latency, now);
         }
-        const dataPoint = {
-          timestamp: now,
-          latency,
-          success,
-          packetLoss: this.consecutiveFailures > 0 ? 100 : 0
-        };
-        this.dataPoints.push(dataPoint);
-        this.pruneOldData();
-        this.saveData();
-        this.sendToRenderer("monitor-data", {
-          dataPoint,
-          stats: this.calculateStats()
-        });
         resolve();
       });
       pingProcess.on("error", () => {
-        const dataPoint = {
-          timestamp: Date.now(),
-          latency: null,
-          success: false,
-          packetLoss: 100
-        };
-        this.dataPoints.push(dataPoint);
-        this.pruneOldData();
-        this.saveData();
-        this.sendToRenderer("monitor-data", { dataPoint, stats: this.calculateStats() });
+        const now = Date.now();
+        const state = this.targetStates.get(target.id);
+        if (state) {
+          this.processPingResult(target, state, false, null, now);
+        }
         resolve();
       });
     });
+  }
+  processPingResult(target, state, success, latency, timestamp) {
+    if (success && latency !== null) {
+      state.consecutiveFailures = 0;
+      state.lastLatency = latency;
+      if (state.wasDisconnected) {
+        state.wasDisconnected = false;
+        this.addEvent(target.id, "reconnect", `${target.name} 已恢复连接`, "info");
+        this.sendAlert("网络恢复", `${target.name} (${target.address}) 已恢复连接`);
+      }
+      if (latency > this.config.latencyThreshold) {
+        this.addEvent(target.id, "high_latency", `${target.name} 高延迟: ${latency.toFixed(1)}ms`, "warning");
+        if (this.config.alertEnabled) {
+          this.sendAlert("高延迟警告", `${target.name} 延迟 ${latency.toFixed(1)}ms 超过阈值`);
+        }
+      }
+    } else {
+      state.consecutiveFailures++;
+      if (!state.wasDisconnected && state.consecutiveFailures >= 3) {
+        state.wasDisconnected = true;
+        this.addEvent(target.id, "disconnect", `${target.name} 连接断开`, "error");
+        this.sendAlert("网络断开", `${target.name} (${target.address}) 无法连接`);
+      }
+    }
+    const dataPoint = {
+      targetId: target.id,
+      timestamp,
+      latency,
+      success,
+      packetLoss: state.consecutiveFailures > 0 ? 100 : 0
+    };
+    this.dataPoints.push(dataPoint);
+    this.pruneOldData();
+    this.saveData();
   }
   pruneOldData() {
     const oneDayAgo = Date.now() - 24 * 60 * 60 * 1e3;
@@ -265,9 +327,10 @@ class NetworkMonitor {
     const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1e3;
     this.events = this.events.filter((e) => e.timestamp > sevenDaysAgo);
   }
-  addEvent(type, details, severity, extraInfo) {
+  addEvent(targetId, type, details, severity, extraInfo) {
     const event = {
       id: `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
+      targetId,
       type,
       timestamp: Date.now(),
       details,
@@ -295,32 +358,66 @@ class NetworkMonitor {
   }
   calculateStats(timeRange) {
     const now = Date.now();
-    const startTime = timeRange ? now - timeRange : now - 24 * 60 * 60 * 1e3;
+    const startTime = timeRange ? now - timeRange : this.startTime || now - 24 * 60 * 60 * 1e3;
     const relevantPoints = this.dataPoints.filter((p) => p.timestamp >= startTime);
-    if (relevantPoints.length === 0) {
-      return {
-        uptime: 0,
-        avgLatency: 0,
-        minLatency: 0,
-        maxLatency: 0,
-        packetLossRate: 0,
-        totalPings: 0,
-        successfulPings: 0,
-        availability: 100
-      };
+    const targetStats = [];
+    let totalAvailability = 0;
+    let enabledTargetCount = 0;
+    for (const target of this.config.targets) {
+      if (!target.enabled) continue;
+      enabledTargetCount++;
+      const targetPoints = relevantPoints.filter((p) => p.targetId === target.id);
+      const state = this.targetStates.get(target.id);
+      if (targetPoints.length === 0) {
+        targetStats.push({
+          targetId: target.id,
+          targetName: target.name,
+          targetAddress: target.address,
+          uptime: 0,
+          avgLatency: 0,
+          minLatency: 0,
+          maxLatency: 0,
+          packetLossRate: 0,
+          totalPings: 0,
+          successfulPings: 0,
+          availability: 100,
+          currentStatus: "normal",
+          currentLatency: state?.lastLatency || null
+        });
+        continue;
+      }
+      const successfulPings = targetPoints.filter((p) => p.success).length;
+      const totalPings = targetPoints.length;
+      const latencies = targetPoints.filter((p) => p.latency !== null).map((p) => p.latency);
+      const avgLatency = latencies.length > 0 ? latencies.reduce((a, b) => a + b, 0) / latencies.length : 0;
+      const availability = successfulPings / totalPings * 100;
+      totalAvailability += availability;
+      let currentStatus = "normal";
+      if (state?.wasDisconnected) {
+        currentStatus = "error";
+      } else if (state?.lastLatency && state.lastLatency > this.config.latencyThreshold) {
+        currentStatus = "warning";
+      }
+      targetStats.push({
+        targetId: target.id,
+        targetName: target.name,
+        targetAddress: target.address,
+        uptime: now - targetPoints[0].timestamp,
+        avgLatency,
+        minLatency: latencies.length > 0 ? Math.min(...latencies) : 0,
+        maxLatency: latencies.length > 0 ? Math.max(...latencies) : 0,
+        packetLossRate: (totalPings - successfulPings) / totalPings * 100,
+        totalPings,
+        successfulPings,
+        availability,
+        currentStatus,
+        currentLatency: state?.lastLatency || null
+      });
     }
-    const successfulPings = relevantPoints.filter((p) => p.success).length;
-    const totalPings = relevantPoints.length;
-    const latencies = relevantPoints.filter((p) => p.latency !== null).map((p) => p.latency);
     return {
-      uptime: now - relevantPoints[0].timestamp,
-      avgLatency: latencies.length > 0 ? latencies.reduce((a, b) => a + b, 0) / latencies.length : 0,
-      minLatency: latencies.length > 0 ? Math.min(...latencies) : 0,
-      maxLatency: latencies.length > 0 ? Math.max(...latencies) : 0,
-      packetLossRate: (totalPings - successfulPings) / totalPings * 100,
-      totalPings,
-      successfulPings,
-      availability: successfulPings / totalPings * 100
+      targets: targetStats,
+      overallUptime: this.startTime ? now - this.startTime : 0,
+      overallAvailability: enabledTargetCount > 0 ? totalAvailability / enabledTargetCount : 100
     };
   }
   getDataPoints(timeRange) {
@@ -332,6 +429,11 @@ class NetworkMonitor {
     const sorted = [...this.events].sort((a, b) => b.timestamp - a.timestamp);
     return limit ? sorted.slice(0, limit) : sorted;
   }
+  getTargetEvents(targetId, limit) {
+    const targetEvents = this.events.filter((e) => e.targetId === targetId || e.targetId === "network");
+    const sorted = targetEvents.sort((a, b) => b.timestamp - a.timestamp);
+    return limit ? sorted.slice(0, limit) : sorted;
+  }
   generateReport(startTime, endTime) {
     const dataPoints = this.dataPoints.filter(
       (p) => p.timestamp >= startTime && p.timestamp <= endTime
@@ -339,25 +441,42 @@ class NetworkMonitor {
     const events = this.events.filter(
       (e) => e.timestamp >= startTime && e.timestamp <= endTime
     );
-    const successfulPings = dataPoints.filter((p) => p.success).length;
-    const totalPings = dataPoints.length;
-    const latencies = dataPoints.filter((p) => p.latency !== null).map((p) => p.latency);
-    const stats = {
-      uptime: endTime - startTime,
-      avgLatency: latencies.length > 0 ? latencies.reduce((a, b) => a + b, 0) / latencies.length : 0,
-      minLatency: latencies.length > 0 ? Math.min(...latencies) : 0,
-      maxLatency: latencies.length > 0 ? Math.max(...latencies) : 0,
-      packetLossRate: totalPings > 0 ? (totalPings - successfulPings) / totalPings * 100 : 0,
-      totalPings,
-      successfulPings,
-      availability: totalPings > 0 ? successfulPings / totalPings * 100 : 100
-    };
+    const targetReports = [];
+    for (const target of this.config.targets) {
+      const targetPoints = dataPoints.filter((p) => p.targetId === target.id);
+      const targetEvents = events.filter((e) => e.targetId === target.id);
+      const successfulPings = targetPoints.filter((p) => p.success).length;
+      const totalPings = targetPoints.length;
+      const latencies = targetPoints.filter((p) => p.latency !== null).map((p) => p.latency);
+      const state = this.targetStates.get(target.id);
+      const stats = {
+        targetId: target.id,
+        targetName: target.name,
+        targetAddress: target.address,
+        uptime: endTime - startTime,
+        avgLatency: latencies.length > 0 ? latencies.reduce((a, b) => a + b, 0) / latencies.length : 0,
+        minLatency: latencies.length > 0 ? Math.min(...latencies) : 0,
+        maxLatency: latencies.length > 0 ? Math.max(...latencies) : 0,
+        packetLossRate: totalPings > 0 ? (totalPings - successfulPings) / totalPings * 100 : 0,
+        totalPings,
+        successfulPings,
+        availability: totalPings > 0 ? successfulPings / totalPings * 100 : 100,
+        currentStatus: state?.wasDisconnected ? "error" : "normal",
+        currentLatency: state?.lastLatency || null
+      };
+      targetReports.push({
+        targetId: target.id,
+        targetName: target.name,
+        targetAddress: target.address,
+        stats,
+        events: targetEvents,
+        dataPoints: targetPoints
+      });
+    }
     return {
       startTime,
       endTime,
-      stats,
-      events,
-      dataPoints
+      targetReports
     };
   }
   clearData() {
@@ -367,6 +486,9 @@ class NetworkMonitor {
   }
   isMonitorRunning() {
     return this.isRunning;
+  }
+  getTargets() {
+    return [...this.config.targets];
   }
 }
 const monitor = new NetworkMonitor();
@@ -399,12 +521,27 @@ electron.ipcMain.handle("monitor-get-data", (_event, timeRange) => {
 electron.ipcMain.handle("monitor-get-events", (_event, limit) => {
   return monitor.getEvents(limit);
 });
+electron.ipcMain.handle("monitor-get-target-events", (_event, targetId, limit) => {
+  return monitor.getTargetEvents(targetId, limit);
+});
 electron.ipcMain.handle("monitor-get-report", (_event, startTime, endTime) => {
   return monitor.generateReport(startTime, endTime);
 });
 electron.ipcMain.handle("monitor-clear-data", () => {
   monitor.clearData();
   return { success: true };
+});
+electron.ipcMain.handle("monitor-get-targets", () => {
+  return monitor.getTargets();
+});
+electron.ipcMain.handle("monitor-add-target", (_event, target) => {
+  return monitor.addTarget(target);
+});
+electron.ipcMain.handle("monitor-remove-target", (_event, targetId) => {
+  return monitor.removeTarget(targetId);
+});
+electron.ipcMain.handle("monitor-update-target", (_event, targetId, updates) => {
+  return monitor.updateTarget(targetId, updates);
 });
 electron.ipcMain.handle("get-local-ip-info", async () => {
   const interfaces = os.networkInterfaces();

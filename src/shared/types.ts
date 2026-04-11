@@ -74,8 +74,15 @@ export interface QueryHistory {
   timestamp: number
 }
 
+export interface MonitorTarget {
+  id: string
+  name: string
+  address: string
+  enabled: boolean
+}
+
 export interface MonitorConfig {
-  target: string
+  targets: MonitorTarget[]
   interval: number
   latencyThreshold: number
   packetLossThreshold: number
@@ -84,6 +91,7 @@ export interface MonitorConfig {
 }
 
 export interface MonitorDataPoint {
+  targetId: string
   timestamp: number
   latency: number | null
   success: boolean
@@ -92,13 +100,17 @@ export interface MonitorDataPoint {
 
 export interface NetworkEvent {
   id: string
+  targetId: string
   type: 'disconnect' | 'reconnect' | 'high_latency' | 'packet_loss' | 'network_change' | 'ip_change'
   timestamp: number
   details: string
   severity: 'info' | 'warning' | 'error'
 }
 
-export interface MonitorStats {
+export interface TargetStats {
+  targetId: string
+  targetName: string
+  targetAddress: string
   uptime: number
   avgLatency: number
   minLatency: number
@@ -107,12 +119,27 @@ export interface MonitorStats {
   totalPings: number
   successfulPings: number
   availability: number
+  currentStatus: 'normal' | 'warning' | 'error'
+  currentLatency: number | null
+}
+
+export interface MonitorStats {
+  targets: TargetStats[]
+  overallUptime: number
+  overallAvailability: number
 }
 
 export interface MonitorReport {
   startTime: number
   endTime: number
-  stats: MonitorStats
+  targetReports: TargetReport[]
+}
+
+export interface TargetReport {
+  targetId: string
+  targetName: string
+  targetAddress: string
+  stats: TargetStats
   events: NetworkEvent[]
   dataPoints: MonitorDataPoint[]
 }
@@ -124,3 +151,9 @@ export interface NetworkChangeInfo {
   currentInterface?: string
   changeType: 'wifi_switch' | 'interface_change' | 'ip_change'
 }
+
+export const DEFAULT_TARGETS: MonitorTarget[] = [
+  { id: 'gateway', name: '本地网关', address: '192.168.1.1', enabled: true },
+  { id: 'google-dns', name: 'Google DNS', address: '8.8.8.8', enabled: true },
+  { id: 'china-dns', name: '阿里DNS', address: '114.114.114.114', enabled: true }
+]

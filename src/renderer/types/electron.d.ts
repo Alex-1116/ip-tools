@@ -1,6 +1,6 @@
 import type { 
   LocalIPInfo, IPLocation, PingResult, TracertHop, DNSRecord, WhoisResult, QueryHistory,
-  MonitorConfig, MonitorDataPoint, MonitorStats, NetworkEvent, MonitorReport
+  MonitorConfig, MonitorDataPoint, MonitorStats, NetworkEvent, MonitorReport, MonitorTarget, NetworkChangeInfo
 } from '../../shared/types'
 
 export interface ElectronAPI {
@@ -22,12 +22,18 @@ export interface ElectronAPI {
   monitorGetStats: (timeRange?: number) => Promise<MonitorStats>
   monitorGetData: (timeRange?: number) => Promise<MonitorDataPoint[]>
   monitorGetEvents: (limit?: number) => Promise<NetworkEvent[]>
+  monitorGetTargetEvents: (targetId: string, limit?: number) => Promise<NetworkEvent[]>
   monitorGetReport: (startTime: number, endTime: number) => Promise<MonitorReport>
   monitorClearData: () => Promise<{ success: boolean }>
   
-  onMonitorData: (callback: (data: { dataPoint: MonitorDataPoint; stats: MonitorStats }) => void) => () => void
+  monitorGetTargets: () => Promise<MonitorTarget[]>
+  monitorAddTarget: (target: Omit<MonitorTarget, 'id'>) => Promise<MonitorTarget>
+  monitorRemoveTarget: (targetId: string) => Promise<boolean>
+  monitorUpdateTarget: (targetId: string, updates: Partial<MonitorTarget>) => Promise<MonitorTarget | null>
+  
+  onMonitorData: (callback: (data: { dataPoints: MonitorDataPoint[]; stats: MonitorStats }) => void) => () => void
   onMonitorStatus: (callback: (data: { running: boolean }) => void) => () => void
-  onMonitorEvent: (callback: (data: { event: NetworkEvent }) => void) => () => void
+  onMonitorEvent: (callback: (data: { event: NetworkEvent; extraInfo?: NetworkChangeInfo }) => void) => () => void
   
   toggleFloatingWindow: () => Promise<{ visible: boolean }>
   closeFloatingWindow: () => Promise<{ success: boolean }>
