@@ -2,9 +2,9 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import type { 
   MonitorConfig, 
   MonitorDataPoint, 
-  MonitorStats, 
+  TargetStats, 
   NetworkEvent,
-  MonitorReport 
+  TargetReport 
 } from '../../../shared/types'
 
 type TimeRange = 60000 | 300000 | 900000
@@ -18,21 +18,24 @@ const TIME_RANGES: { value: TimeRange; label: string }[] = [
 const NetworkMonitor: React.FC = () => {
   const [isRunning, setIsRunning] = useState(false)
   const [config, setConfig] = useState<MonitorConfig>({
-    target: '8.8.8.8',
+    targets: [],
     interval: 2000,
     latencyThreshold: 100,
     packetLossThreshold: 10,
     alertEnabled: true,
     soundEnabled: false
   })
-  const [dataPoints, setDataPoints] = useState<MonitorDataPoint[]>([])
-  const [stats, setStats] = useState<MonitorStats | null>(null)
+  const [allStats, setAllStats] = useState<{ [targetId: string]: TargetStats }>({})
+  const [allDataPoints, setAllDataPoints] = useState<{ [targetId: string]: MonitorDataPoint[] }>({})
   const [events, setEvents] = useState<NetworkEvent[]>([])
+  const [selectedTargetId, setSelectedTargetId] = useState<string | null>(null)
   const [timeRange, setTimeRange] = useState<TimeRange>(60000)
   const [showSettings, setShowSettings] = useState(false)
+  const [showAddTarget, setShowAddTarget] = useState(false)
   const [showReport, setShowReport] = useState(false)
-  const [report, setReport] = useState<MonitorReport | null>(null)
+  const [report, setReport] = useState<TargetReport | null>(null)
   const [floatingVisible, setFloatingVisible] = useState(false)
+  const [newTarget, setNewTarget] = useState({ name: '', host: '', enabled: true })
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
 
@@ -43,12 +46,15 @@ const NetworkMonitor: React.FC = () => {
         setIsRunning(status.running)
         const savedConfig = await window.electronAPI.monitorGetConfig()
         setConfig(savedConfig)
-        const savedStats = await window.electronAPI.monitorGetStats()
-        setStats(savedStats)
-        const savedEvents = await window.electronAPI.monitorGetEvents(50)
+        if (savedConfig.targets.length > 0 && !selectedTargetId) {
+          setSelectedTargetId(savedConfig.targets[0].id)
+        }
+        const savedStats = await window.electronAPI.monitorGetAllStats()
+        setAllStats(savedStats)
+        const savedEvents = await window.electronAPI.monitorGetEvents(undefined, 50)
         setEvents(savedEvents)
-        const savedData = await window.electronAPI.monitorGetData(timeRange)
-        setDataPoints(savedData)
+        const savedData = await window.electronAPI.monitorGetAllData(timeRange)
+        setAllDataPoints(savedData)
         const floatingStatus = await window.electronAPI.getFloatingStatus()
         setFloatingVisible(floatingStatus.visible)
       } catch (error) {
@@ -60,12 +66,19 @@ const NetworkMonitor: React.FC = () => {
 
   useEffect(() => {
     const unsubscribeData = window.electronAPI.onMonitorData((data) => {
-      setDataPoints(prev => {
-        const newPoints = [...prev, data.dataPoint]
+      setAllDataPoints(prev => {
+        const targetPoints = prev[data.targetId] || []
+        const newPoints = [...targetPoints, data.dataPoint]
         const cutoff = Date.now() - timeRange
-        return newPoints.filter(p => p.timestamp > cutoff)
+        return {
+          ...prev,
+          [data.targetId]: newPoints.filter(p => p.timestamp > cutoff)
+        }
       })
-      setStats(data.stats)
+      setAllStats(prev => ({
+        ...prev,
+        [data.targetId]: data.stats
+      }))
     })
 
     const unsubscribeStatus = window.electronAPI.onMonitorStatus((data) => {
@@ -86,7 +99,7 @@ const NetworkMonitor: React.FC = () => {
   const drawChart = useCallback(() => {
     const canvas = canvasRef.current
     const container = containerRef.current
-    if (!canvas || !container) return
+    if (!canvas || !container || !selectedTargetId) return
 
     const ctx = canvas.getContext('2d')
     if (!ctx) return
@@ -108,6 +121,7 @@ const NetworkMonitor: React.FC = () => {
     ctx.fillStyle = '#f8fafc'
     ctx.fillRect(0, 0, width, height)
 
+    const dataPoints = allDataPoints[selectedTargetId] || []
     const relevantPoints = dataPoints.filter(p => p.timestamp > Date.now() - timeRange)
     if (relevantPoints.length < 2) {
       ctx.fillStyle = '#64748b'
@@ -198,7 +212,7 @@ const NetworkMonitor: React.FC = () => {
       ctx.textAlign = 'center'
       ctx.fillText(time.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' }), x, height - 8)
     }
-  }, [dataPoints, timeRange, config.latencyThreshold])
+  }, [allDataPoints, selectedTargetId, timeRange, config.latencyThreshold])
 
   useEffect(() => {
     drawChart()
@@ -220,10 +234,50 @@ const NetworkMonitor: React.FC = () => {
     setConfig(updated)
   }
 
+  const handleAddTarget = async () => {
+    if (!newTarget.name || !newTarget.host) return
+    try {
+      const target = await window.electronAPI.monitorAddTarget(newTarget)
+      setConfig(prev => ({
+        ...prev,
+        targets: [...prev.targets, target]
+      }))
+      setNewTarget({ name: '', host: '', enabled: true })
+      setShowAddTarget(false)
+      if (!selectedTargetId) {
+        setSelectedTargetId(target.id)
+      }
+    } catch (error) {
+      alert(error instanceof Error ? error.message : '添加目标失败')
+    }
+  }
+
+  const handleRemoveTarget = async (targetId: string) => {
+    if (!confirm('确定要删除此监控目标吗？')) return
+    await window.electronAPI.monitorRemoveTarget(targetId)
+    setConfig(prev => ({
+      ...prev,
+      targets: prev.targets.filter(t => t.id !== targetId)
+    }))
+    if (selectedTargetId === targetId) {
+      const remaining = config.targets.filter(t => t.id !== targetId)
+      setSelectedTargetId(remaining.length > 0 ? remaining[0].id : null)
+    }
+  }
+
+  const handleToggleTarget = async (targetId: string, enabled: boolean) => {
+    await window.electronAPI.monitorUpdateTarget(targetId, { enabled })
+    setConfig(prev => ({
+      ...prev,
+      targets: prev.targets.map(t => t.id === targetId ? { ...t, enabled } : t)
+    }))
+  }
+
   const handleGenerateReport = async () => {
+    if (!selectedTargetId) return
     const endTime = Date.now()
     const startTime = endTime - 24 * 60 * 60 * 1000
-    const reportData = await window.electronAPI.monitorGetReport(startTime, endTime)
+    const reportData = await window.electronAPI.monitorGetTargetReport(selectedTargetId, startTime, endTime)
     setReport(reportData)
     setShowReport(true)
   }
@@ -231,15 +285,29 @@ const NetworkMonitor: React.FC = () => {
   const handleClearData = async () => {
     if (confirm('确定要清除所有监控数据吗？此操作不可恢复。')) {
       await window.electronAPI.monitorClearData()
-      setDataPoints([])
+      setAllDataPoints({})
       setEvents([])
-      setStats(null)
+      setAllStats({})
     }
   }
 
   const handleToggleFloating = async () => {
     const result = await window.electronAPI.toggleFloatingWindow()
     setFloatingVisible(result.visible)
+  }
+
+  const getStatusColor = (stats: TargetStats | undefined) => {
+    if (!stats) return '#64748b'
+    if (!stats.isOnline) return '#ef4444'
+    if (stats.currentLatency && stats.currentLatency > config.latencyThreshold) return '#f59e0b'
+    return '#22c55e'
+  }
+
+  const getStatusText = (stats: TargetStats | undefined) => {
+    if (!stats) return '--'
+    if (!stats.isOnline) return '离线'
+    if (stats.currentLatency !== null) return `${Math.round(stats.currentLatency)}ms`
+    return '--'
   }
 
   const formatDuration = (ms: number) => {
@@ -281,23 +349,20 @@ const NetworkMonitor: React.FC = () => {
     }
   }
 
+  const selectedStats = selectedTargetId ? allStats[selectedTargetId] : null
+  const selectedTarget = config.targets.find(t => t.id === selectedTargetId)
+
   return (
     <div className="network-monitor">
       <div className="card">
         <div className="card-header">
-          <div className="card-title">网络监控</div>
+          <div className="card-title">多目标网络监控</div>
           <div className="card-actions">
             <button 
               className="btn btn-secondary"
               onClick={() => setShowSettings(!showSettings)}
             >
               {showSettings ? '隐藏设置' : '设置'}
-            </button>
-            <button 
-              className="btn btn-secondary"
-              onClick={handleGenerateReport}
-            >
-              生成报告
             </button>
             <button 
               className={`btn ${floatingVisible ? 'btn-primary' : 'btn-secondary'}`}
@@ -320,16 +385,6 @@ const NetworkMonitor: React.FC = () => {
         {showSettings && (
           <div className="settings-panel">
             <div className="settings-grid">
-              <div className="setting-item">
-                <label>监控目标</label>
-                <input
-                  type="text"
-                  className="input"
-                  value={config.target}
-                  onChange={(e) => handleConfigChange({ target: e.target.value })}
-                  placeholder="IP地址或域名"
-                />
-              </div>
               <div className="setting-item">
                 <label>Ping间隔 (毫秒)</label>
                 <select
@@ -399,61 +454,160 @@ const NetworkMonitor: React.FC = () => {
             <span className="status-dot"></span>
             {isRunning ? '监控中' : '已停止'}
           </div>
-          <span className="status-target">目标: {config.target}</span>
+          <span className="status-target">监控目标: {config.targets.filter(t => t.enabled).length} 个</span>
         </div>
 
-        {stats && (
-          <div className="stats-grid">
-            <div className="stat-card">
-              <div className="stat-value">{stats.availability.toFixed(1)}%</div>
-              <div className="stat-label">可用性</div>
-            </div>
-            <div className="stat-card">
-              <div className="stat-value" style={{ color: stats.avgLatency < config.latencyThreshold ? '#22c55e' : '#f59e0b' }}>
-                {stats.avgLatency.toFixed(1)}
-              </div>
-              <div className="stat-label">平均延迟 (ms)</div>
-            </div>
-            <div className="stat-card">
-              <div className="stat-value">{stats.minLatency.toFixed(1)}</div>
-              <div className="stat-label">最小延迟 (ms)</div>
-            </div>
-            <div className="stat-card">
-              <div className="stat-value">{stats.maxLatency.toFixed(1)}</div>
-              <div className="stat-label">最大延迟 (ms)</div>
-            </div>
-            <div className="stat-card">
-              <div className="stat-value" style={{ color: stats.packetLossRate < config.packetLossThreshold ? '#22c55e' : '#ef4444' }}>
-                {stats.packetLossRate.toFixed(1)}%
-              </div>
-              <div className="stat-label">丢包率</div>
-            </div>
-            <div className="stat-card">
-              <div className="stat-value">{formatDuration(stats.uptime)}</div>
-              <div className="stat-label">运行时长</div>
-            </div>
+        <div className="targets-section">
+          <div className="targets-header">
+            <h3>监控目标</h3>
+            {config.targets.length < 5 && (
+              <button 
+                className="btn btn-secondary btn-sm"
+                onClick={() => setShowAddTarget(!showAddTarget)}
+              >
+                {showAddTarget ? '取消' : '+ 添加目标'}
+              </button>
+            )}
           </div>
-        )}
 
-        <div className="chart-section">
-          <div className="chart-header">
-            <h3>延迟趋势</h3>
-            <div className="time-range-selector">
-              {TIME_RANGES.map(range => (
-                <button
-                  key={range.value}
-                  className={`time-range-btn ${timeRange === range.value ? 'active' : ''}`}
-                  onClick={() => setTimeRange(range.value)}
+          {showAddTarget && (
+            <div className="add-target-form">
+              <div className="form-row">
+                <input
+                  type="text"
+                  className="input"
+                  placeholder="目标名称（如：公司网关）"
+                  value={newTarget.name}
+                  onChange={(e) => setNewTarget(prev => ({ ...prev, name: e.target.value }))}
+                />
+                <input
+                  type="text"
+                  className="input"
+                  placeholder="IP地址或域名"
+                  value={newTarget.host}
+                  onChange={(e) => setNewTarget(prev => ({ ...prev, host: e.target.value }))}
+                />
+                <button 
+                  className="btn btn-primary"
+                  onClick={handleAddTarget}
+                  disabled={!newTarget.name || !newTarget.host}
                 >
-                  {range.label}
+                  添加
                 </button>
-              ))}
+              </div>
             </div>
-          </div>
-          <div className="chart-container" ref={containerRef}>
-            <canvas ref={canvasRef}></canvas>
+          )}
+
+          <div className="targets-grid">
+            {config.targets.map(target => {
+              const stats = allStats[target.id]
+              return (
+                <div 
+                  key={target.id} 
+                  className={`target-card ${selectedTargetId === target.id ? 'selected' : ''} ${!target.enabled ? 'disabled' : ''}`}
+                  onClick={() => setSelectedTargetId(target.id)}
+                >
+                  <div className="target-header">
+                    <div className="target-status" style={{ backgroundColor: getStatusColor(stats) }}></div>
+                    <span className="target-name">{target.name}</span>
+                    <label className="target-toggle" onClick={(e) => e.stopPropagation()}>
+                      <input
+                        type="checkbox"
+                        checked={target.enabled}
+                        onChange={(e) => handleToggleTarget(target.id, e.target.checked)}
+                      />
+                    </label>
+                  </div>
+                  <div className="target-host">{target.host || '自动检测'}</div>
+                  <div className="target-latency" style={{ color: getStatusColor(stats) }}>
+                    {getStatusText(stats)}
+                  </div>
+                  {stats && (
+                    <div className="target-stats-mini">
+                      <span>可用性: {stats.availability.toFixed(0)}%</span>
+                      <span>平均: {stats.avgLatency.toFixed(0)}ms</span>
+                    </div>
+                  )}
+                  <button 
+                    className="target-remove"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      handleRemoveTarget(target.id)
+                    }}
+                  >
+                    ×
+                  </button>
+                </div>
+              )
+            })}
           </div>
         </div>
+
+        {selectedTarget && selectedStats && (
+          <>
+            <div className="selected-target-stats">
+              <h3>{selectedTarget.name} - 统计信息</h3>
+              <div className="stats-grid">
+                <div className="stat-card">
+                  <div className="stat-value">{selectedStats.availability.toFixed(1)}%</div>
+                  <div className="stat-label">可用性</div>
+                </div>
+                <div className="stat-card">
+                  <div className="stat-value" style={{ color: selectedStats.avgLatency < config.latencyThreshold ? '#22c55e' : '#f59e0b' }}>
+                    {selectedStats.avgLatency.toFixed(1)}
+                  </div>
+                  <div className="stat-label">平均延迟 (ms)</div>
+                </div>
+                <div className="stat-card">
+                  <div className="stat-value">{selectedStats.minLatency.toFixed(1)}</div>
+                  <div className="stat-label">最小延迟 (ms)</div>
+                </div>
+                <div className="stat-card">
+                  <div className="stat-value">{selectedStats.maxLatency.toFixed(1)}</div>
+                  <div className="stat-label">最大延迟 (ms)</div>
+                </div>
+                <div className="stat-card">
+                  <div className="stat-value" style={{ color: selectedStats.packetLossRate < config.packetLossThreshold ? '#22c55e' : '#ef4444' }}>
+                    {selectedStats.packetLossRate.toFixed(1)}%
+                  </div>
+                  <div className="stat-label">丢包率</div>
+                </div>
+                <div className="stat-card">
+                  <div className="stat-value">{formatDuration(selectedStats.uptime)}</div>
+                  <div className="stat-label">运行时长</div>
+                </div>
+              </div>
+            </div>
+
+            <div className="chart-section">
+              <div className="chart-header">
+                <h3>延迟趋势 - {selectedTarget.name}</h3>
+                <div className="chart-actions">
+                  <div className="time-range-selector">
+                    {TIME_RANGES.map(range => (
+                      <button
+                        key={range.value}
+                        className={`time-range-btn ${timeRange === range.value ? 'active' : ''}`}
+                        onClick={() => setTimeRange(range.value)}
+                      >
+                        {range.label}
+                      </button>
+                    ))}
+                  </div>
+                  <button 
+                    className="btn btn-secondary btn-sm"
+                    onClick={handleGenerateReport}
+                  >
+                    生成报告
+                  </button>
+                </div>
+              </div>
+              <div className="chart-container" ref={containerRef}>
+                <canvas ref={canvasRef}></canvas>
+              </div>
+            </div>
+          </>
+        )}
       </div>
 
       <div className="card">
@@ -466,6 +620,7 @@ const NetworkMonitor: React.FC = () => {
               <div key={event.id} className={`event-item ${getEventSeverityClass(event.severity)}`}>
                 <span className="event-icon">{getEventIcon(event.type)}</span>
                 <div className="event-content">
+                  <div className="event-target">[{event.targetName}]</div>
                   <div className="event-details">{event.details}</div>
                   <div className="event-time">{formatTime(event.timestamp)}</div>
                 </div>
@@ -479,7 +634,7 @@ const NetworkMonitor: React.FC = () => {
         <div className="modal-overlay" onClick={() => setShowReport(false)}>
           <div className="modal-content" onClick={e => e.stopPropagation()}>
             <div className="modal-header">
-              <h2>网络监控报告</h2>
+              <h2>网络监控报告 - {config.targets.find(t => t.id === report.targetId)?.name}</h2>
               <button className="modal-close" onClick={() => setShowReport(false)}>×</button>
             </div>
             <div className="modal-body">

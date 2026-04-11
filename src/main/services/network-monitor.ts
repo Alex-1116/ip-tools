@@ -5,10 +5,12 @@ import * as fs from 'fs'
 import * as path from 'path'
 import type { 
   MonitorConfig, 
+  MonitorTarget,
   MonitorDataPoint, 
   NetworkEvent, 
-  MonitorStats,
-  MonitorReport,
+  TargetStats,
+  AllTargetsStats,
+  TargetReport,
   NetworkChangeInfo
 } from '../../shared/types'
 
@@ -17,8 +19,14 @@ const DATA_FILE = path.join(DATA_DIR, 'monitor-data.json')
 const EVENTS_FILE = path.join(DATA_DIR, 'events.json')
 const CONFIG_FILE = path.join(DATA_DIR, 'config.json')
 
+const DEFAULT_TARGETS: MonitorTarget[] = [
+  { id: 'gateway', name: '本地网关', host: '', enabled: true },
+  { id: 'dns-google', name: 'Google DNS', host: '8.8.8.8', enabled: true },
+  { id: 'dns-114', name: '114 DNS', host: '114.114.114.114', enabled: true }
+]
+
 const DEFAULT_CONFIG: MonitorConfig = {
-  target: '8.8.8.8',
+  targets: DEFAULT_TARGETS,
   interval: 2000,
   latencyThreshold: 100,
   packetLossThreshold: 10,
@@ -30,18 +38,21 @@ class NetworkMonitor {
   private isRunning = false
   private intervalId: NodeJS.Timeout | null = null
   private config: MonitorConfig = { ...DEFAULT_CONFIG }
-  private dataPoints: MonitorDataPoint[] = []
+  private dataPoints: Map<string, MonitorDataPoint[]> = new Map()
   private events: NetworkEvent[] = []
   private lastIP: string = ''
   private lastInterface: string = ''
-  private consecutiveFailures = 0
-  private wasDisconnected = false
+  private consecutiveFailures: Map<string, number> = new Map()
+  private wasDisconnected: Map<string, boolean> = new Map()
   private mainWindow: BrowserWindow | null = null
+  private currentLatency: Map<string, number | null> = new Map()
+  private targetOnlineStatus: Map<string, boolean> = new Map()
 
   constructor() {
     this.ensureDataDir()
     this.loadData()
     this.loadConfig()
+    this.initializeTargets()
     this.startNetworkChangeDetection()
   }
 
@@ -51,12 +62,34 @@ class NetworkMonitor {
     }
   }
 
+  private initializeTargets() {
+    this.config.targets.forEach(target => {
+      if (!this.dataPoints.has(target.id)) {
+        this.dataPoints.set(target.id, [])
+      }
+      if (!this.consecutiveFailures.has(target.id)) {
+        this.consecutiveFailures.set(target.id, 0)
+      }
+      if (!this.wasDisconnected.has(target.id)) {
+        this.wasDisconnected.set(target.id, false)
+      }
+      this.currentLatency.set(target.id, null)
+      this.targetOnlineStatus.set(target.id, true)
+    })
+  }
+
   private loadData() {
     try {
       if (fs.existsSync(DATA_FILE)) {
         const data = JSON.parse(fs.readFileSync(DATA_FILE, 'utf-8'))
         const oneDayAgo = Date.now() - 24 * 60 * 60 * 1000
-        this.dataPoints = (data.dataPoints || []).filter((p: MonitorDataPoint) => p.timestamp > oneDayAgo)
+        
+        if (data.dataPoints && typeof data.dataPoints === 'object') {
+          Object.keys(data.dataPoints).forEach(targetId => {
+            const points = data.dataPoints[targetId].filter((p: MonitorDataPoint) => p.timestamp > oneDayAgo)
+            this.dataPoints.set(targetId, points)
+          })
+        }
       }
       if (fs.existsSync(EVENTS_FILE)) {
         const data = JSON.parse(fs.readFileSync(EVENTS_FILE, 'utf-8'))
@@ -71,16 +104,55 @@ class NetworkMonitor {
   private loadConfig() {
     try {
       if (fs.existsSync(CONFIG_FILE)) {
-        this.config = { ...DEFAULT_CONFIG, ...JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf-8')) }
+        const savedConfig = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf-8'))
+        if (savedConfig.targets && savedConfig.targets.length > 0) {
+          this.config = { ...DEFAULT_CONFIG, ...savedConfig }
+        } else {
+          this.config = { ...DEFAULT_CONFIG }
+        }
+      } else {
+        this.config = { ...DEFAULT_CONFIG }
+        this.detectGateway()
       }
     } catch (error) {
       console.error('Failed to load config:', error)
+      this.config = { ...DEFAULT_CONFIG }
+    }
+  }
+
+  private detectGateway() {
+    try {
+      const interfaces = os.networkInterfaces()
+      for (const name of Object.keys(interfaces)) {
+        const iface = interfaces[name]
+        if (iface) {
+          for (const addr of iface) {
+            if (addr.family === 'IPv4' && !addr.internal) {
+              const parts = addr.address.split('.')
+              if (parts.length === 4) {
+                const gateway = `${parts[0]}.${parts[1]}.${parts[2]}.1`
+                const gatewayTarget = this.config.targets.find(t => t.id === 'gateway')
+                if (gatewayTarget) {
+                  gatewayTarget.host = gateway
+                }
+              }
+              break
+            }
+          }
+        }
+      }
+    } catch (error) {
+      console.error('Failed to detect gateway:', error)
     }
   }
 
   private saveData() {
     try {
-      fs.writeFileSync(DATA_FILE, JSON.stringify({ dataPoints: this.dataPoints }))
+      const dataPointsObj: { [key: string]: MonitorDataPoint[] } = {}
+      this.dataPoints.forEach((value, key) => {
+        dataPointsObj[key] = value
+      })
+      fs.writeFileSync(DATA_FILE, JSON.stringify({ dataPoints: dataPointsObj }))
       fs.writeFileSync(EVENTS_FILE, JSON.stringify({ events: this.events }))
     } catch (error) {
       console.error('Failed to save monitor data:', error)
@@ -105,19 +177,68 @@ class NetworkMonitor {
 
   updateConfig(newConfig: Partial<MonitorConfig>): MonitorConfig {
     this.config = { ...this.config, ...newConfig }
+    this.initializeTargets()
     this.saveConfig()
     return this.getConfig()
+  }
+
+  addTarget(target: Omit<MonitorTarget, 'id'>): MonitorTarget {
+    if (this.config.targets.length >= 5) {
+      throw new Error('最多只能添加5个监控目标')
+    }
+    
+    const newTarget: MonitorTarget = {
+      ...target,
+      id: `target-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`
+    }
+    
+    this.config.targets.push(newTarget)
+    this.dataPoints.set(newTarget.id, [])
+    this.consecutiveFailures.set(newTarget.id, 0)
+    this.wasDisconnected.set(newTarget.id, false)
+    this.currentLatency.set(newTarget.id, null)
+    this.targetOnlineStatus.set(newTarget.id, true)
+    this.saveConfig()
+    
+    return newTarget
+  }
+
+  removeTarget(targetId: string): boolean {
+    const index = this.config.targets.findIndex(t => t.id === targetId)
+    if (index === -1) return false
+    
+    this.config.targets.splice(index, 1)
+    this.dataPoints.delete(targetId)
+    this.consecutiveFailures.delete(targetId)
+    this.wasDisconnected.delete(targetId)
+    this.currentLatency.delete(targetId)
+    this.targetOnlineStatus.delete(targetId)
+    this.saveConfig()
+    
+    return true
+  }
+
+  updateTarget(targetId: string, updates: Partial<MonitorTarget>): MonitorTarget | null {
+    const target = this.config.targets.find(t => t.id === targetId)
+    if (!target) return null
+    
+    Object.assign(target, updates)
+    this.saveConfig()
+    return target
   }
 
   async start(): Promise<void> {
     if (this.isRunning) return
     this.isRunning = true
-    this.consecutiveFailures = 0
-    this.wasDisconnected = false
+    
+    this.config.targets.forEach(target => {
+      this.consecutiveFailures.set(target.id, 0)
+      this.wasDisconnected.set(target.id, false)
+    })
     
     await this.captureInitialState()
-    this.runPing()
-    this.intervalId = setInterval(() => this.runPing(), this.config.interval)
+    await this.runPingAll()
+    this.intervalId = setInterval(() => this.runPingAll(), this.config.interval)
     
     this.sendToRenderer('monitor-status', { running: true })
   }
@@ -182,18 +303,35 @@ class NetworkMonitor {
         changeType: this.lastInterface !== currentInterface ? 'wifi_switch' : 'ip_change'
       }
       
-      this.addEvent('network_change', `网络切换: ${this.lastIP} -> ${currentIP}`, 'info', changeInfo)
+      this.config.targets.forEach(target => {
+        this.addEvent(target.id, target.name, 'network_change', 
+          `网络切换: ${this.lastIP} -> ${currentIP}`, 'info', changeInfo)
+      })
     }
 
     this.lastIP = currentIP
     this.lastInterface = currentInterface
   }
 
-  private async runPing(): Promise<void> {
+  private async runPingAll(): Promise<void> {
+    const enabledTargets = this.config.targets.filter(t => t.enabled)
+    await Promise.all(enabledTargets.map(target => this.runPing(target)))
+  }
+
+  private async runPing(target: MonitorTarget): Promise<void> {
+    if (!target.host) {
+      this.detectGateway()
+      const gatewayTarget = this.config.targets.find(t => t.id === 'gateway')
+      if (gatewayTarget && !gatewayTarget.host) {
+        return
+      }
+    }
+
+    const host = target.host
     const isWindows = process.platform === 'win32'
     const args = isWindows 
-      ? ['-n', '1', '-w', '2000', this.config.target]
-      : ['-c', '1', '-W', '2', this.config.target]
+      ? ['-n', '1', '-w', '2000', host]
+      : ['-c', '1', '-W', '2', host]
 
     return new Promise((resolve) => {
       const pingProcess = spawn('ping', args)
@@ -224,45 +362,61 @@ class NetworkMonitor {
           }
         }
 
+        const consecutiveFails = this.consecutiveFailures.get(target.id) || 0
+        const wasDisconnected = this.wasDisconnected.get(target.id) || false
+
         if (success && latency !== null) {
-          this.consecutiveFailures = 0
+          this.consecutiveFailures.set(target.id, 0)
+          this.currentLatency.set(target.id, latency)
+          this.targetOnlineStatus.set(target.id, true)
           
-          if (this.wasDisconnected) {
-            this.wasDisconnected = false
-            this.addEvent('reconnect', `网络恢复连接到 ${this.config.target}`, 'info')
-            this.sendAlert('网络恢复', `已重新连接到 ${this.config.target}`)
+          if (wasDisconnected) {
+            this.wasDisconnected.set(target.id, false)
+            this.addEvent(target.id, target.name, 'reconnect', 
+              `网络恢复连接到 ${target.name} (${host})`, 'info')
+            this.sendAlert('网络恢复', `${target.name} 已重新连接`)
           }
 
           if (latency > this.config.latencyThreshold) {
-            this.addEvent('high_latency', `高延迟警告: ${latency.toFixed(1)}ms`, 'warning')
+            this.addEvent(target.id, target.name, 'high_latency', 
+              `${target.name} 高延迟警告: ${latency.toFixed(1)}ms`, 'warning')
             if (this.config.alertEnabled) {
-              this.sendAlert('高延迟警告', `延迟 ${latency.toFixed(1)}ms 超过阈值 ${this.config.latencyThreshold}ms`)
+              this.sendAlert('高延迟警告', 
+                `${target.name} 延迟 ${latency.toFixed(1)}ms 超过阈值 ${this.config.latencyThreshold}ms`)
             }
           }
         } else {
-          this.consecutiveFailures++
+          this.consecutiveFailures.set(target.id, consecutiveFails + 1)
+          this.currentLatency.set(target.id, null)
+          this.targetOnlineStatus.set(target.id, false)
           
-          if (!this.wasDisconnected && this.consecutiveFailures >= 3) {
-            this.wasDisconnected = true
-            this.addEvent('disconnect', `网络断开: 无法连接到 ${this.config.target}`, 'error')
-            this.sendAlert('网络断开', `无法连接到 ${this.config.target}`)
+          if (!wasDisconnected && consecutiveFails + 1 >= 3) {
+            this.wasDisconnected.set(target.id, true)
+            this.addEvent(target.id, target.name, 'disconnect', 
+              `${target.name} 网络断开: 无法连接到 ${host}`, 'error')
+            this.sendAlert('网络断开', `${target.name} 无法连接到 ${host}`)
           }
         }
 
         const dataPoint: MonitorDataPoint = {
+          targetId: target.id,
           timestamp: now,
           latency,
           success,
-          packetLoss: this.consecutiveFailures > 0 ? 100 : 0
+          packetLoss: consecutiveFails > 0 ? 100 : 0
         }
 
-        this.dataPoints.push(dataPoint)
-        this.pruneOldData()
+        const points = this.dataPoints.get(target.id) || []
+        points.push(dataPoint)
+        this.pruneOldData(target.id)
+        this.dataPoints.set(target.id, points)
         this.saveData()
 
+        const stats = this.calculateTargetStats(target.id)
         this.sendToRenderer('monitor-data', {
+          targetId: target.id,
           dataPoint,
-          stats: this.calculateStats()
+          stats
         })
 
         resolve()
@@ -270,29 +424,41 @@ class NetworkMonitor {
 
       pingProcess.on('error', () => {
         const dataPoint: MonitorDataPoint = {
+          targetId: target.id,
           timestamp: Date.now(),
           latency: null,
           success: false,
           packetLoss: 100
         }
-        this.dataPoints.push(dataPoint)
-        this.pruneOldData()
+        
+        const points = this.dataPoints.get(target.id) || []
+        points.push(dataPoint)
+        this.dataPoints.set(target.id, points)
         this.saveData()
-        this.sendToRenderer('monitor-data', { dataPoint, stats: this.calculateStats() })
+        
+        this.sendToRenderer('monitor-data', { 
+          targetId: target.id,
+          dataPoint, 
+          stats: this.calculateTargetStats(target.id) 
+        })
         resolve()
       })
     })
   }
 
-  private pruneOldData() {
+  private pruneOldData(targetId: string) {
     const oneDayAgo = Date.now() - 24 * 60 * 60 * 1000
-    this.dataPoints = this.dataPoints.filter(p => p.timestamp > oneDayAgo)
+    const points = this.dataPoints.get(targetId) || []
+    const filtered = points.filter(p => p.timestamp > oneDayAgo)
+    this.dataPoints.set(targetId, filtered)
     
     const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000
     this.events = this.events.filter(e => e.timestamp > sevenDaysAgo)
   }
 
   private addEvent(
+    targetId: string,
+    targetName: string,
     type: NetworkEvent['type'], 
     details: string, 
     severity: NetworkEvent['severity'],
@@ -300,13 +466,15 @@ class NetworkMonitor {
   ): void {
     const event: NetworkEvent = {
       id: `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
+      targetId,
+      targetName,
       type,
       timestamp: Date.now(),
       details,
       severity
     }
     this.events.push(event)
-    this.pruneOldData()
+    this.pruneOldData(targetId)
     this.saveData()
     this.sendToRenderer('monitor-event', { event, extraInfo })
   }
@@ -330,13 +498,15 @@ class NetworkMonitor {
     }
   }
 
-  calculateStats(timeRange?: number): MonitorStats {
+  calculateTargetStats(targetId: string, timeRange?: number): TargetStats {
     const now = Date.now()
     const startTime = timeRange ? now - timeRange : now - 24 * 60 * 60 * 1000
-    const relevantPoints = this.dataPoints.filter(p => p.timestamp >= startTime)
+    const points = this.dataPoints.get(targetId) || []
+    const relevantPoints = points.filter(p => p.timestamp >= startTime)
 
     if (relevantPoints.length === 0) {
       return {
+        targetId,
         uptime: 0,
         avgLatency: 0,
         minLatency: 0,
@@ -344,7 +514,9 @@ class NetworkMonitor {
         packetLossRate: 0,
         totalPings: 0,
         successfulPings: 0,
-        availability: 100
+        availability: 100,
+        currentLatency: this.currentLatency.get(targetId) || null,
+        isOnline: this.targetOnlineStatus.get(targetId) || false
       }
     }
 
@@ -353,6 +525,7 @@ class NetworkMonitor {
     const latencies = relevantPoints.filter(p => p.latency !== null).map(p => p.latency as number)
 
     return {
+      targetId,
       uptime: now - relevantPoints[0].timestamp,
       avgLatency: latencies.length > 0 ? latencies.reduce((a, b) => a + b, 0) / latencies.length : 0,
       minLatency: latencies.length > 0 ? Math.min(...latencies) : 0,
@@ -360,34 +533,59 @@ class NetworkMonitor {
       packetLossRate: ((totalPings - successfulPings) / totalPings) * 100,
       totalPings,
       successfulPings,
-      availability: (successfulPings / totalPings) * 100
+      availability: (successfulPings / totalPings) * 100,
+      currentLatency: this.currentLatency.get(targetId) || null,
+      isOnline: this.targetOnlineStatus.get(targetId) || false
     }
   }
 
-  getDataPoints(timeRange?: number): MonitorDataPoint[] {
-    const now = Date.now()
-    const startTime = timeRange ? now - timeRange : now - 24 * 60 * 60 * 1000
-    return this.dataPoints.filter(p => p.timestamp >= startTime)
+  getAllTargetsStats(timeRange?: number): AllTargetsStats {
+    const stats: AllTargetsStats = {}
+    this.config.targets.forEach(target => {
+      stats[target.id] = this.calculateTargetStats(target.id, timeRange)
+    })
+    return stats
   }
 
-  getEvents(limit?: number): NetworkEvent[] {
-    const sorted = [...this.events].sort((a, b) => b.timestamp - a.timestamp)
+  getDataPoints(targetId: string, timeRange?: number): MonitorDataPoint[] {
+    const now = Date.now()
+    const startTime = timeRange ? now - timeRange : now - 24 * 60 * 60 * 1000
+    const points = this.dataPoints.get(targetId) || []
+    return points.filter(p => p.timestamp >= startTime)
+  }
+
+  getAllDataPoints(timeRange?: number): { [targetId: string]: MonitorDataPoint[] } {
+    const result: { [targetId: string]: MonitorDataPoint[] } = {}
+    this.config.targets.forEach(target => {
+      result[target.id] = this.getDataPoints(target.id, timeRange)
+    })
+    return result
+  }
+
+  getEvents(targetId?: string, limit?: number): NetworkEvent[] {
+    let filtered = targetId 
+      ? this.events.filter(e => e.targetId === targetId)
+      : this.events
+    
+    const sorted = [...filtered].sort((a, b) => b.timestamp - a.timestamp)
     return limit ? sorted.slice(0, limit) : sorted
   }
 
-  generateReport(startTime: number, endTime: number): MonitorReport {
-    const dataPoints = this.dataPoints.filter(
+  generateTargetReport(targetId: string, startTime: number, endTime: number): TargetReport {
+    const points = this.dataPoints.get(targetId) || []
+    const dataPoints = points.filter(
       p => p.timestamp >= startTime && p.timestamp <= endTime
     )
     const events = this.events.filter(
-      e => e.timestamp >= startTime && e.timestamp <= endTime
+      e => e.targetId === targetId && e.timestamp >= startTime && e.timestamp <= endTime
     )
 
     const successfulPings = dataPoints.filter(p => p.success).length
     const totalPings = dataPoints.length
     const latencies = dataPoints.filter(p => p.latency !== null).map(p => p.latency as number)
 
-    const stats: MonitorStats = {
+    const stats: TargetStats = {
+      targetId,
       uptime: endTime - startTime,
       avgLatency: latencies.length > 0 ? latencies.reduce((a, b) => a + b, 0) / latencies.length : 0,
       minLatency: latencies.length > 0 ? Math.min(...latencies) : 0,
@@ -395,10 +593,13 @@ class NetworkMonitor {
       packetLossRate: totalPings > 0 ? ((totalPings - successfulPings) / totalPings) * 100 : 0,
       totalPings,
       successfulPings,
-      availability: totalPings > 0 ? (successfulPings / totalPings) * 100 : 100
+      availability: totalPings > 0 ? (successfulPings / totalPings) * 100 : 100,
+      currentLatency: this.currentLatency.get(targetId) || null,
+      isOnline: this.targetOnlineStatus.get(targetId) || false
     }
 
     return {
+      targetId,
       startTime,
       endTime,
       stats,
@@ -407,9 +608,14 @@ class NetworkMonitor {
     }
   }
 
-  clearData(): void {
-    this.dataPoints = []
-    this.events = []
+  clearData(targetId?: string): void {
+    if (targetId) {
+      this.dataPoints.set(targetId, [])
+      this.events = this.events.filter(e => e.targetId !== targetId)
+    } else {
+      this.dataPoints.clear()
+      this.events = []
+    }
     this.saveData()
   }
 
@@ -442,28 +648,48 @@ ipcMain.handle('monitor-update-config', (_event, config: Partial<MonitorConfig>)
   return monitor.updateConfig(config)
 })
 
+ipcMain.handle('monitor-add-target', (_event, target: Omit<MonitorTarget, 'id'>) => {
+  return monitor.addTarget(target)
+})
+
+ipcMain.handle('monitor-remove-target', (_event, targetId: string) => {
+  return monitor.removeTarget(targetId)
+})
+
+ipcMain.handle('monitor-update-target', (_event, targetId: string, updates: Partial<MonitorTarget>) => {
+  return monitor.updateTarget(targetId, updates)
+})
+
 ipcMain.handle('monitor-get-status', () => {
   return { running: monitor.isMonitorRunning() }
 })
 
-ipcMain.handle('monitor-get-stats', (_event, timeRange?: number) => {
-  return monitor.calculateStats(timeRange)
+ipcMain.handle('monitor-get-target-stats', (_event, targetId: string, timeRange?: number) => {
+  return monitor.calculateTargetStats(targetId, timeRange)
 })
 
-ipcMain.handle('monitor-get-data', (_event, timeRange?: number) => {
-  return monitor.getDataPoints(timeRange)
+ipcMain.handle('monitor-get-all-stats', (_event, timeRange?: number) => {
+  return monitor.getAllTargetsStats(timeRange)
 })
 
-ipcMain.handle('monitor-get-events', (_event, limit?: number) => {
-  return monitor.getEvents(limit)
+ipcMain.handle('monitor-get-data', (_event, targetId: string, timeRange?: number) => {
+  return monitor.getDataPoints(targetId, timeRange)
 })
 
-ipcMain.handle('monitor-get-report', (_event, startTime: number, endTime: number) => {
-  return monitor.generateReport(startTime, endTime)
+ipcMain.handle('monitor-get-all-data', (_event, timeRange?: number) => {
+  return monitor.getAllDataPoints(timeRange)
 })
 
-ipcMain.handle('monitor-clear-data', () => {
-  monitor.clearData()
+ipcMain.handle('monitor-get-events', (_event, targetId?: string, limit?: number) => {
+  return monitor.getEvents(targetId, limit)
+})
+
+ipcMain.handle('monitor-get-target-report', (_event, targetId: string, startTime: number, endTime: number) => {
+  return monitor.generateTargetReport(targetId, startTime, endTime)
+})
+
+ipcMain.handle('monitor-clear-data', (_event, targetId?: string) => {
+  monitor.clearData(targetId)
   return { success: true }
 })
 

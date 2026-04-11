@@ -17,14 +17,33 @@ contextBridge.exposeInMainWorld('electronAPI', {
   monitorUpdateConfig: (config: Partial<import('../shared/types').MonitorConfig>) => 
     ipcRenderer.invoke('monitor-update-config', config),
   monitorGetStatus: () => ipcRenderer.invoke('monitor-get-status'),
-  monitorGetStats: (timeRange?: number) => ipcRenderer.invoke('monitor-get-stats', timeRange),
-  monitorGetData: (timeRange?: number) => ipcRenderer.invoke('monitor-get-data', timeRange),
-  monitorGetEvents: (limit?: number) => ipcRenderer.invoke('monitor-get-events', limit),
-  monitorGetReport: (startTime: number, endTime: number) => 
-    ipcRenderer.invoke('monitor-get-report', startTime, endTime),
-  monitorClearData: () => ipcRenderer.invoke('monitor-clear-data'),
   
-  onMonitorData: (callback: (data: { dataPoint: import('../shared/types').MonitorDataPoint; stats: import('../shared/types').MonitorStats }) => void) => {
+  monitorAddTarget: (target: Omit<import('../shared/types').MonitorTarget, 'id'>) => 
+    ipcRenderer.invoke('monitor-add-target', target),
+  monitorRemoveTarget: (targetId: string) => 
+    ipcRenderer.invoke('monitor-remove-target', targetId),
+  monitorUpdateTarget: (targetId: string, updates: Partial<import('../shared/types').MonitorTarget>) => 
+    ipcRenderer.invoke('monitor-update-target', targetId, updates),
+  monitorGetTargetStats: (targetId: string, timeRange?: number) => 
+    ipcRenderer.invoke('monitor-get-target-stats', targetId, timeRange),
+  monitorGetAllStats: (timeRange?: number) => 
+    ipcRenderer.invoke('monitor-get-all-stats', timeRange),
+  monitorGetData: (targetId: string, timeRange?: number) => 
+    ipcRenderer.invoke('monitor-get-data', targetId, timeRange),
+  monitorGetAllData: (timeRange?: number) => 
+    ipcRenderer.invoke('monitor-get-all-data', timeRange),
+  monitorGetEvents: (targetId?: string, limit?: number) => 
+    ipcRenderer.invoke('monitor-get-events', targetId, limit),
+  monitorGetTargetReport: (targetId: string, startTime: number, endTime: number) => 
+    ipcRenderer.invoke('monitor-get-target-report', targetId, startTime, endTime),
+  monitorClearData: (targetId?: string) => 
+    ipcRenderer.invoke('monitor-clear-data', targetId),
+  
+  onMonitorData: (callback: (data: { 
+    targetId: string
+    dataPoint: import('../shared/types').MonitorDataPoint
+    stats: import('../shared/types').TargetStats 
+  }) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, data: unknown) => callback(data as typeof callback extends (d: infer T) => void ? T : never)
     ipcRenderer.on('monitor-data', listener)
     return () => ipcRenderer.removeListener('monitor-data', listener)
